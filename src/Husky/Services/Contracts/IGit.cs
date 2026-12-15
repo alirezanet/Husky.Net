@@ -30,6 +30,15 @@ public interface IGit
    Task<string> GetGitDirectory(string path);
 
    /// <summary>
+   /// Checks if a given path is the top level of a git work tree.
+   /// Unlike looking for a `.git` directory, this also works when `.git` is a file:
+   /// linked worktrees (issue #43), submodules, and `git clone --separate-git-dir` (issue #180).
+   /// </summary>
+   /// <param name="path">path to check</param>
+   /// <returns>true if <paramref name="path"/> is the root of a work tree, false otherwise.</returns>
+   Task<bool> IsWorkTreeRoot(string path);
+
+   /// <summary>
    /// only file additions and modifications
    /// </summary>
    /// <returns></returns>
