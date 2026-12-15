@@ -92,6 +92,27 @@ namespace HuskyTest.Services
             });
       }
 
+      [Theory]
+      [InlineData(0, "true\n\n", true)] // top level, incl. linked worktrees and `--separate-git-dir` checkouts
+      [InlineData(0, "true\n../\n", false)] // subdirectory of a working tree
+      [InlineData(0, "false\n", false)] // bare repository or inside the git directory
+      [InlineData(128, "", false)] // not a git repository
+      public async Task IsWorkTreeRoot_ReturnsTrue_OnlyAtTheTopLevelOfAWorkingTree(int exitCode, string gitOutput, bool expected)
+      {
+         // Arrange
+         var git = new Git(_cliWrap);
+         var now = DateTime.UtcNow;
+         const string path = "/repo";
+         _cliWrap.ExecBufferedAsync("git", $"-C \"{path}\" rev-parse --is-inside-work-tree --show-cdup")
+            .Returns(Task.FromResult(new CliWrap.Buffered.BufferedCommandResult(exitCode, now, now, gitOutput, string.Empty)));
+
+         // Act
+         var isWorkTreeRoot = await git.IsWorkTreeRoot(path);
+
+         // Assert
+         isWorkTreeRoot.Should().Be(expected);
+      }
+
       [Fact]
       public async Task ExecAsync_WithArrayArgs_CallsCliWrapWithArrayArgs()
       {

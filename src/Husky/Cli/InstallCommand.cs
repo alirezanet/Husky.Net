@@ -84,12 +84,11 @@ public class InstallCommand : CommandBase
          // we attach the hooks to the submodule .git pointed at by the module's .git file. (../.git/modules/Submodule)
          $"Submodule detected, attaching {path} hooks to {await _git.GetGitDirectory(cwd)}".Log(ConsoleColor.Yellow);
       }
-      else if (!_fileSystem.Directory.Exists(Path.Combine(cwd, ".git"))) // Ensure that cwd is git top level
+      // Need to check if we're inside a git work tree (issue #43), a `--separate-git-dir` checkout (issue #180), or neither.
+      // If we are we can skip installation and if we're not, we should return exception.
+      else if (!_fileSystem.Directory.Exists(Path.Combine(cwd, ".git")) && !await _git.IsWorkTreeRoot(cwd))
       {
-         // Need to check if we're inside a git work tree or not (issue #43)
-         // If we are we can skip installation and if we're not, we should return exception.
-         if (!(await _git.GetGitDirectory(cwd)).Contains("worktrees"))
-            throw new CommandException($".git can't be found (see {DOCS_URL})\n" + FailedMsg);
+         throw new CommandException($".git can't be found (see {DOCS_URL})\n" + FailedMsg);
       }
 
       await CreateResourcesAsync(path);
