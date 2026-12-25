@@ -254,6 +254,37 @@ public class JoinedRestagingTests(ITestOutputHelper output)
    }
 
    [Fact]
+   public async Task JoinedTaskDoesNotConfuseATrailingSpaceWithAStagedRename()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, """
+         set -eu
+         git init -q --template=
+         git config user.name Fixture
+         git config user.email fixture@example.test
+         git config core.hooksPath .husky
+         git config diff.renames true
+         mkdir .husky
+         printf 'renamed baseline\n' > old.txt
+         git add -- old.txt
+         git commit --no-verify -qm baseline
+         git mv old.txt report.txt
+         printf 'staged addition\n' > 'report.txt '
+         git add -- 'report.txt '
+         printf '%s\n' '{"tasks":[{"name":"check","command":"bash","args":["format.sh","include=${staged:;}"]}]}' > .husky/task-runner.json
+         cat > format.sh <<'EOF'
+         set -eu
+         test "$1" = 'include=report.txt'
+         printf 'not selected\n' > report.txt
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show ':report.txt ')" = 'staged addition'
+         test "$(git show :report.txt)" = 'renamed baseline'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
    public async Task JoinedTaskRestagesQuotedGitPathsWithoutChangingExistingArguments()
    {
       await using var container = await DockerHelper.StartContainerAsync();
@@ -269,6 +300,28 @@ public class JoinedRestagingTests(ITestOutputHelper output)
          EOF
          /root/.dotnet/tools/husky run --name check
          test "$(git show ":$name")" = 'formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskLeavesUnrepresentablePathsAloneWithoutBlockingOtherMatches()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git config core.quotePath true
+         bad=$(printf 'src/name\377.txt')
+         printf 'staged byte name\n' > "$bad"
+         git add -- "$bad"
+         printf '%s\n' '{"tasks":[{"name":"check","command":"bash","args":["format.sh","include=${staged:;}"]}]}' > .husky/task-runner.json
+         cat > format.sh <<'EOF'
+         bad=$(printf 'src/name\377.txt')
+         printf 'not re-staged\n' > "$bad"
+         printf 'formatted\n' > src/full.txt
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show ":$bad")" = 'staged byte name'
+         test "$(git show :src/full.txt)" = 'formatted'
          """);
       Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
    }

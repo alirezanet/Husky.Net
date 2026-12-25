@@ -224,7 +224,8 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
 
    private async Task<Dictionary<string, Entry>> ReadSelected(string index, HashSet<string> paths)
    {
-      var staged = (await ReadRecords(Git(["diff", "--cached", "--name-only", "--diff-filter=AM", "--no-renames",
+      // Match the staged-file query's A/M selection, including Git's configured rename detection.
+      var staged = (await ReadRecords(Git(["diff", "--cached", "--name-only", "--diff-filter=AM",
          "--no-relative", "--no-ext-diff", "--ita-invisible-in-index", "-z"], index))).ToHashSet(StringComparer.Ordinal);
       return (await ReadEntries(index, paths)).Where(pair => staged.Contains(pair.Key) && pair.Value.IsRegular)
          .ToDictionary(StringComparer.Ordinal);

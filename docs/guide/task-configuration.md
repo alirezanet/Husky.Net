@@ -59,7 +59,7 @@ There are some variables that you can use in your task arguments (`args`).
   - returns the list of currently staged files
   - use `${staged:;}` to pass the matching staged paths as one semicolon-separated argument, for example `--include=${staged:;}`
   - after a successful task, re-staging for joined arguments is limited to content changes in matching regular files that were fully staged when the task started. For those files, re-staging uses the working copy, including edits made during the task. This does not stage file deletions, replacements with non-regular files, or executable-bit changes. Plain `${staged}` and its `--no-partial` behavior are unchanged.
-  - include/exclude filters select the files Husky passes to the command. They do not prevent the external command from editing other files.
+  - include/exclude filters select the files Husky passes to the command. They do not prevent the external command from editing other files. If Git reports a path whose identity cannot be verified (for example, a filename with invalid UTF-8 bytes on Unix), joined re-staging leaves it alone.
   - when a task uses both joined and plain staged arguments, a plain argument in the current or a later batch takes precedence for the same file. The joined argument does not change the staged input used by that batch. The joined path also respects Git's `assume-unchanged` and `skip-worktree` flags.
 - **${last-commit}**
   - returns last commit changed files
