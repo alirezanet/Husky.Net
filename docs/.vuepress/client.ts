@@ -1,5 +1,5 @@
 import { defineClientConfig } from '@vuepress/client'
-import { version } from './configs'
+import { version } from './configs/version'
 
 export default defineClientConfig({
    enhance: ({ app }) => {
