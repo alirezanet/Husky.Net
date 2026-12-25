@@ -212,6 +212,30 @@ public class JoinedRestagingTests(ITestOutputHelper output)
    }
 
    [Fact]
+   public async Task JoinedTaskDoesNotConfuseSameNamedFilesWhenGitUsesRelativeDiffs()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         mkdir launch
+         printf 'root staged\n' > same.txt
+         printf 'nested staged\n' > launch/same.txt
+         git add -- same.txt launch/same.txt
+         git config diff.relative true
+         printf '%s\n' '{"tasks":[{"name":"check","command":"bash","args":["format.sh","include=${staged:;}"]}]}' > .husky/task-runner.json
+         cat > format.sh <<'EOF'
+         set -eu
+         test "$1" = 'include=same.txt'
+         printf 'root editor save\n' > same.txt
+         printf 'nested formatted\n' > launch/same.txt
+         EOF
+         (cd launch; /root/.dotnet/tools/husky run --name check)
+         test "$(git show :same.txt)" = 'root staged'
+         test "$(git show :launch/same.txt)" = 'nested formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
    public async Task JoinedTaskRestagesWhenToolSwitchesFromConfiguredCwdToRepositoryRoot()
    {
       await using var container = await DockerHelper.StartContainerAsync();

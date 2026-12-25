@@ -26,10 +26,8 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
       IReadOnlySet<string> ordinary, bool refreshesIndex, Func<Task<double>> execute)
    {
       var expected = batches?.ExpectedEntries;
-      var paths = arguments.SelectMany(arg => arg.Paths).Where(path => (expected?.ContainsKey(path) ?? true)
-            && (batches is { ExpectedEntries: null } || !skip(path) || ordinary.Contains(path) || refreshesIndex))
-         .ToHashSet(StringComparer.Ordinal);
-      if (paths.Count == 0)
+      var selected = arguments.SelectMany(arg => arg.Paths).ToArray();
+      if (selected.Length == 0 || expected is { Count: 0 })
          return await execute();
 
       // Resolve relative Git environment paths from the caller's directory, like the staged-file query.
@@ -38,15 +36,31 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
       double? commandElapsed = null;
       try
       {
+         // The parser preserves Git's display convention, including diff.relative; index operations use root-relative names.
+         var prefix = await ResolveGitPath("--show-prefix");
+         if (prefix.Length > 0 && (await Output(cli.Wrap("git")
+               .WithArguments(["config", "--type=bool", "--default=false", "--get", "diff.relative"]))).Trim() == "true")
+         {
+            var skipRelative = skip;
+            skip = path => skipRelative(path[prefix.Length..]);
+            ordinary = ordinary.Select(path => prefix + path).ToHashSet(StringComparer.Ordinal);
+            selected = selected.Select(path => prefix + path).ToArray();
+         }
+         var paths = selected.Where(path => (expected?.ContainsKey(path) ?? true)
+               && (batches is { ExpectedEntries: null } || !skip(path) || ordinary.Contains(path) || refreshesIndex))
+            .ToHashSet(StringComparer.Ordinal);
+         if (paths.Count == 0)
+            return await RunCommand();
+
          var index = await ResolveGitPath("--git-path", "index");
          if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GIT_ALTERNATE_OBJECT_DIRECTORIES")))
          {
             // Some Git commands switch to the worktree internally. Let Git resolve its alternates before that switch.
-            const string prefix = "alternate: ";
+            const string alternateLabel = "alternate: ";
             var report = await Output(cli.Wrap("git").WithArguments(["count-objects", "-v"]));
             _alternateObjectDirectories = string.Join(Path.PathSeparator, report.Split('\n')
-               .Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
-               .Select(line => line[prefix.Length..].TrimEnd('\r'))
+               .Where(line => line.StartsWith(alternateLabel, StringComparison.Ordinal))
+               .Select(line => line[alternateLabel.Length..].TrimEnd('\r'))
                .Select(path => path.StartsWith('"') ? path : $"\"{path}\""));
          }
          scratch = Directory.CreateTempSubdirectory("husky-index-");
@@ -54,13 +68,7 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
          File.Copy(index, snapshot);
          if (OperatingSystem.IsWindows())
             File.SetAttributes(snapshot, File.GetAttributes(snapshot) & ~FileAttributes.ReadOnly);
-         return await RunWithSnapshot(index, snapshot, paths, skip, batches, ordinary, refreshesIndex, async () =>
-         {
-            commandStarted = true;
-            var elapsed = await execute();
-            commandElapsed = elapsed;
-            return elapsed;
-         });
+         return await RunWithSnapshot(index, snapshot, paths, skip, batches, ordinary, refreshesIndex, RunCommand);
       }
       catch (Exception error) when (ordinary.Count > 0 && batches is not null && (!commandStarted || commandElapsed.HasValue)
          && error is IOException or UnauthorizedAccessException or CommandExecutionException or CommandException)
@@ -76,6 +84,14 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
          try { scratch?.Delete(recursive: true); }
          catch (IOException error) { error.Message.LogVerbose(); }
          catch (UnauthorizedAccessException error) { error.Message.LogVerbose(); }
+      }
+
+      async Task<double> RunCommand()
+      {
+         commandStarted = true;
+         var elapsed = await execute();
+         commandElapsed = elapsed;
+         return elapsed;
       }
    }
 
