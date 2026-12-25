@@ -24,7 +24,25 @@ public class StagedTask : ExecutableTask
       _fileSystem = fileSystem;
    }
 
-   public override async Task<double> Execute()
+   public override Task<double> Execute()
+   {
+      var joinedArgs = TaskInfo.ArgumentInfo.OfType<JoinedStagedArgumentInfo>().ToArray();
+      if (joinedArgs.Length == 0)
+         return ExecuteOrdinary();
+
+      var ordinary = TaskInfo.ArgumentInfo.OfType<FileArgumentInfo>().Where(file => file.ArgumentTypes == ArgumentTypes.StagedFile)
+         .Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
+      Func<Task<double>> execute = ordinary.Count > 0 ? ExecuteOrdinary : base.Execute;
+      // The legacy refresh covers this invocation only. A later joined-only batch may still edit files.
+      var refreshesIndex = TaskInfo.NoPartial && ordinary.Count > 0;
+      if (refreshesIndex && TaskInfo.JoinedBatches is null)
+         return execute();
+      Func<string, bool> skip = refreshesIndex ? _ => true : TaskInfo.HasOrdinaryOwnerInThisOrLaterBatch ?? ordinary.Contains;
+      return new JoinedStagedIndex(_cliWrap).Run(joinedArgs, skip, TaskInfo.JoinedBatches, ordinary,
+         refreshesIndex, execute);
+   }
+
+   private async Task<double> ExecuteOrdinary()
    {
 
       if (TaskInfo.NoPartial) return await NormalExecution();
@@ -149,7 +167,7 @@ public class StagedTask : ExecutableTask
       {
          "Re-staging staged files...".LogVerbose();
          string.Join(Environment.NewLine, stagedFiles).LogVerbose();
-         
+
          // Build git add command with file paths as separate arguments
          List<string> gitAddArgs = ["add", ..stagedFiles];
          await _git.ExecAsync(gitAddArgs);
