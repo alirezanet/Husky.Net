@@ -9,6 +9,9 @@ on:
 jobs:
    build:
       runs-on: ubuntu-latest
+      permissions:
+         id-token: write  # required for NuGet trusted publishing (OIDC token)
+         contents: read
       env:
          HUSKY: 0
       steps:
@@ -29,9 +32,15 @@ jobs:
             run: dotnet build --configuration Release --no-restore
          -  name: Test
             run: dotnet test --configuration Release --no-build --verbosity normal
+         -  name: NuGet login (OIDC -> temporary API key)
+            uses: NuGet/login@v1
+            id: login
+            with:
+               user: alirezanet # nuget.org profile name, not email
+
          -  name: Publish Husky
             uses: alirezanet/publish-nuget@v3.1.0
             with:
                PROJECT_FILE_PATH: src/Husky/Husky.csproj
                INCLUDE_SYMBOLS: true
-               NUGET_KEY: ${{secrets.NUGET_API_KEY}}
+               NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
