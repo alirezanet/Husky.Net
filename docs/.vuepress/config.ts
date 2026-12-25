@@ -1,16 +1,27 @@
-import { defineUserConfig } from 'vuepress-vite'
-import type { DefaultThemeOptions } from 'vuepress-vite'
-import type { ViteBundlerOptions } from '@vuepress/bundler-vite'
-import { plugin, themeConfig, head } from './configs'
+import { defineUserConfig } from 'vuepress'
+import { viteBundler } from '@vuepress/bundler-vite'
+import { head, plugin, theme } from './configs'
 import { path } from '@vuepress/utils'
 
-export default defineUserConfig<DefaultThemeOptions, ViteBundlerOptions>({
+export default defineUserConfig({
    lang: 'en-US',
    title: 'Husky.Net',
    description: 'Git hooks made easy with husky.net task runner',
-   bundler: '@vuepress/bundler-vite',
+   bundler: viteBundler({
+      configureVite: (config, isServer) => {
+         if (isServer) {
+            // bundle @vuepress/* packages in the SSR build so the `@internal/*`
+            // alias is resolved at build time (upstream vuepress/core#1572)
+            config.ssr = {
+               ...config.ssr,
+               noExternal: [/^@vuepress\//],
+            }
+         }
+         return config
+      },
+   }),
+   theme,
    plugins: plugin,
-   themeConfig: themeConfig,
    port: 3000,
    base: '/Husky.Net/',
    head: head,

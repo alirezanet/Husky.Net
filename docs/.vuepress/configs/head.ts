@@ -1,4 +1,4 @@
-import type { HeadConfig } from 'vuepress-vite';
+import type { HeadConfig } from 'vuepress';
 
 export const head: HeadConfig[] = [
    // favicon
