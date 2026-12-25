@@ -160,6 +160,24 @@ public class JoinedRestagingTests(ITestOutputHelper output)
    }
 
    [Fact]
+   public async Task JoinedTaskPublishesBlobsToTheCallersRelativeObjectDirectory()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         launch=$(mktemp -d)
+         mv .git/objects "$launch/objects"
+         printf 'printf "formatted\\n" > src/full.txt\n' > format.sh
+         cd "$launch"
+         export GIT_DIR="$repo/.git" GIT_WORK_TREE="$repo" GIT_OBJECT_DIRECTORY=objects
+         test "$(git show :src/full.txt)" = 'selected revision'
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'formatted'
+         test ! -e "$repo/objects"
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
    public async Task JoinedTaskPublishesThroughASymlinkedAlternateIndex()
    {
       await using var container = await DockerHelper.StartContainerAsync();

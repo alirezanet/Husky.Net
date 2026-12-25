@@ -13,6 +13,7 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
    private string? _gitDirectory;
    private string? _commonDirectory;
+   private string? _objectDirectory;
    internal sealed record Entry(string Mode, string ObjectId)
    {
       public bool IsRegular => Mode is "100644" or "100755";
@@ -45,6 +46,8 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
             _gitDirectory = await ResolveGitPath("--git-dir");
          if (Environment.GetEnvironmentVariable("GIT_COMMON_DIR") is not null)
             _commonDirectory = await ResolveGitPath("--git-common-dir");
+         if (Environment.GetEnvironmentVariable("GIT_OBJECT_DIRECTORY") is not null)
+            _objectDirectory = await ResolveGitPath("--git-path", "objects");
          scratch = Directory.CreateTempSubdirectory("husky-index-");
          var snapshot = Path.Combine(scratch.FullName, "index");
          File.Copy(index, snapshot);
@@ -247,6 +250,8 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
             env.Set("GIT_DIR", _gitDirectory);
          if (_commonDirectory is not null)
             env.Set("GIT_COMMON_DIR", _commonDirectory);
+         if (_objectDirectory is not null)
+            env.Set("GIT_OBJECT_DIRECTORY", _objectDirectory);
          if (Environment.GetEnvironmentVariable("GIT_WORK_TREE") is not null)
             env.Set("GIT_WORK_TREE", root);
       });
