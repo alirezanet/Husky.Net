@@ -12,6 +12,7 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
 {
    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
    private string? _alternateObjectDirectories;
+   private string _selectionPrefix = "";
    internal sealed record Entry(string Mode, string ObjectId)
    {
       public bool IsRegular => Mode is "100644" or "100755";
@@ -41,6 +42,7 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
          if (prefix.Length > 0 && (await Output(cli.Wrap("git")
                .WithArguments(["config", "--type=bool", "--default=false", "--get", "diff.relative"]))).Trim() == "true")
          {
+            _selectionPrefix = prefix;
             var skipRelative = skip;
             skip = path => skipRelative(path[prefix.Length..]);
             ordinary = ordinary.Select(path => prefix + path).ToHashSet(StringComparer.Ordinal);
@@ -225,8 +227,10 @@ internal sealed class JoinedStagedIndex(ICliWrap cli)
    private async Task<Dictionary<string, Entry>> ReadSelected(string index, HashSet<string> paths)
    {
       // Match the staged-file query's A/M selection, including Git's configured rename detection.
+      var scope = _selectionPrefix.Length == 0 ? "--no-relative" : $"--relative={_selectionPrefix}";
       var staged = (await ReadRecords(Git(["diff", "--cached", "--name-only", "--diff-filter=AM",
-         "--no-relative", "--no-ext-diff", "--ita-invisible-in-index", "-z"], index))).ToHashSet(StringComparer.Ordinal);
+         scope, "--no-ext-diff", "--ita-invisible-in-index", "-z"], index)))
+         .Select(path => _selectionPrefix + path).ToHashSet(StringComparer.Ordinal);
       return (await ReadEntries(index, paths)).Where(pair => staged.Contains(pair.Key) && pair.Value.IsRegular)
          .ToDictionary(StringComparer.Ordinal);
    }

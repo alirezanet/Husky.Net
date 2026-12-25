@@ -212,6 +212,27 @@ public class JoinedRestagingTests(ITestOutputHelper output)
    }
 
    [Fact]
+   public async Task JoinedTaskPreservesGitRelativeRenameSelection()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         mkdir launch
+         git restore --source=HEAD --staged --worktree -- docs/outside.txt
+         git mv docs/outside.txt launch/outside.txt
+         git config diff.relative true
+         printf '%s\n' '{"tasks":[{"name":"check","command":"bash","args":["format.sh","include=${staged:;}"]}]}' > .husky/task-runner.json
+         cat > format.sh <<'EOF'
+         set -eu
+         test "$1" = 'include=outside.txt'
+         printf 'formatted\n' > launch/outside.txt
+         EOF
+         (cd launch; /root/.dotnet/tools/husky run --name check)
+         test "$(git show :launch/outside.txt)" = 'formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
    public async Task JoinedTaskDoesNotConfuseSameNamedFilesWhenGitUsesRelativeDiffs()
    {
       await using var container = await DockerHelper.StartContainerAsync();
