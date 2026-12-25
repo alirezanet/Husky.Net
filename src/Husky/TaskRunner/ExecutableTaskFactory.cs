@@ -128,7 +128,7 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
 
    private IExecutableTask CreateExecutableTask(TaskInfo taskInfo)
    {
-      return taskInfo.ArgumentInfo.Any(q => q.ArgumentTypes == ArgumentTypes.StagedFile)
+      return taskInfo.ArgumentInfo.Any(q => q.ArgumentTypes == ArgumentTypes.StagedFile || q is JoinedStagedArgumentInfo)
          ? ActivatorUtilities.CreateInstance<StagedTask>(_provider, taskInfo)
          : ActivatorUtilities.CreateInstance<ExecutableTask>(_provider, taskInfo);
    }
@@ -141,7 +141,7 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
       );
 
       var totalFiles = args.Count(
-         a => a is not JoinedStagedArgumentInfo && a.ArgumentTypes is ArgumentTypes.File or ArgumentTypes.StagedFile
+         a => a.ArgumentTypes is ArgumentTypes.File or ArgumentTypes.StagedFile
       );
       var totalFilePerChunk = (int)Math.Ceiling(totalFiles / chunkSize);
 
@@ -154,8 +154,7 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
          foreach (var arg in args)
          {
             // add normal arguments
-            // A joined list is an indivisible argument, even when other file arguments are chunked.
-            if (arg.ArgumentTypes == ArgumentTypes.Static || arg is JoinedStagedArgumentInfo)
+            if (arg.ArgumentTypes == ArgumentTypes.Static)
             {
                chunk.Add(arg);
                continue;

@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using CliWrap;
 using CliWrap.Buffered;
 using Husky.Services.Contracts;
@@ -41,44 +40,6 @@ public class HuskyCliWrap : ICliWrap
       {
          $"failed to execute command '{fileName}'".LogErr();
          throw;
-      }
-   }
-
-   internal static async Task<string> ReadUtf8RecordsAsync(Command command, bool skipInvalidRecords)
-   {
-      using var output = new MemoryStream();
-      await command
-         .WithStandardOutputPipe(PipeTarget.ToStream(output))
-         .WithStandardErrorPipe(PipeTarget.ToDelegate(line => line.LogVerbose(ConsoleColor.DarkRed)))
-         .ExecuteAsync();
-      // Do not strip BOM bytes or replace invalid byte sequences in Git pathnames.
-      var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-      var bytes = output.GetBuffer();
-      var length = checked((int)output.Length);
-      try
-      {
-         return encoding.GetString(bytes, 0, length);
-      }
-      catch (DecoderFallbackException) when (skipInvalidRecords)
-      {
-         // These names cannot be passed losslessly to .NET filesystem APIs. Keep every other Git record intact.
-         var decoded = new StringBuilder();
-         var start = 0;
-         for (var index = 0; index < length; index++)
-         {
-            if (bytes[index] != 0)
-               continue;
-            try
-            {
-               decoded.Append(encoding.GetString(bytes, start, index + 1 - start));
-            }
-            catch (DecoderFallbackException)
-            {
-               "Ignoring a Git pathname that is not valid UTF-8.".LogVerbose();
-            }
-            start = index + 1;
-         }
-         return decoded.ToString();
       }
    }
 

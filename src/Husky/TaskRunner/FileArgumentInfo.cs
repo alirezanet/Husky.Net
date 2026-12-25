@@ -11,18 +11,12 @@ public class FileArgumentInfo : ArgumentInfo
        PathModes pathMode,
        string relativePath,
        string absolutePath = ""
-   ) : base(argumentTypes, pathMode == PathModes.Relative
-      ? argumentTypes == ArgumentTypes.StagedFile ? AsFileOperand(relativePath) : relativePath
-      : absolutePath)
+   ) : base(argumentTypes, pathMode == PathModes.Relative ? relativePath : absolutePath)
    {
       PathMode = pathMode;
       RelativePath = relativePath;
       AbsolutePath = absolutePath;
    }
-
-   internal static string AsFileOperand(string relativePath) => relativePath.StartsWith('-')
-      ? $".{Path.DirectorySeparatorChar}{relativePath}"
-      : relativePath;
 
    public string GetPath()
    {

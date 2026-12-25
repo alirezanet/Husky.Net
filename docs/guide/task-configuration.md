@@ -76,7 +76,7 @@ e.g.
 
 Use `${staged:;}` when a tool expects a semicolon-separated list in a single argument, for example `"args": ["--files=${staged:;}"]`. A successful task re-stages changes to those files. In the default partial-staging mode, a partially staged regular file in a joined-only list is formatted from its staged contents; unstaged edits remain in the working tree.
 
-Choose a separator that cannot appear in the rendered paths or overlap a path boundary. If the list is ambiguous, Husky stops rather than passing the wrong paths to the task. Use ordinary `${staged}` if the tool accepts one file per argument. Paths that Git can report but the host cannot represent faithfully are rejected; rename or unstage those files before retrying. On Windows, if case-only index variants cannot be distinguished because a working-tree entry is missing, restore the entries with their exact names or resolve the index conflict first.
+Choose a separator that cannot appear in the rendered paths. If substituting a temporary staged path would make a list ambiguous, Husky stops rather than passing incorrect paths to the task. Use ordinary `${staged}` if the tool accepts one file per argument. For files re-staged by the joined argument itself, if another Git operation changes a selected index entry while the formatter runs, Husky does not overwrite that entry; retry the task.
 
 ### Custom variables
 

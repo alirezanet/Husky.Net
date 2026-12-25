@@ -230,6 +230,8 @@ public class JoinedStagedFilesTests : IDisposable
 
       await Run("git", "init", "--quiet", "--template=");
       await Run("git", "config", "--local", "core.hooksPath", ".husky");
+      await Run("git", "-c", "user.name=Husky Test", "-c", "user.email=husky@example.test",
+         "commit", "--quiet", "--allow-empty", "-m", "Initial commit");
       Write("a.txt", "staged-a");
       Write("b.txt", "staged-b");
       await Run("git", "add", "--", ".");
@@ -268,6 +270,8 @@ public class JoinedStagedFilesTests : IDisposable
 
       await Run("git", "init", "--quiet", "--template=");
       await Run("git", "config", "--local", "core.hooksPath", ".husky");
+      await Run("git", "-c", "user.name=Husky Test", "-c", "user.email=husky@example.test",
+         "commit", "--quiet", "--allow-empty", "-m", "Initial commit");
       Write("a.txt", "staged-a");
       Write("b.txt", "staged-b");
       await Run("git", "add", "--", ".");
