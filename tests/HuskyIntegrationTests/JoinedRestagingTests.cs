@@ -74,24 +74,46 @@ public class JoinedRestagingTests(ITestOutputHelper output)
    }
 
    [Theory]
-   [InlineData("mkfifo src/full.txt", false)]
-   [InlineData("ln -s excluded.txt src/full.txt", true)]
-   [InlineData("mkdir src/full.txt; printf 'child\\n' > src/full.txt/child.txt", true)]
-   public async Task JoinedTaskDoesNotStageNonRegularReplacements(string replacement, bool succeeds)
+   [InlineData(":")]
+   [InlineData("mkfifo src/full.txt")]
+   [InlineData("ln -s excluded.txt src/full.txt")]
+   [InlineData("mkdir src/full.txt; printf 'child\\n' > src/full.txt/child.txt")]
+   public async Task JoinedTaskSkipsMissingOrNonRegularFileAndRestagesOtherMatches(string replacement)
    {
       await using var container = await DockerHelper.StartContainerAsync();
       var result = await container.BashAsync(output, Setup + "\n" + $$"""
+         git restore --worktree -- src/partial.txt
          cat > format.sh <<'EOF'
          set -eu
          rm src/full.txt
          {{replacement}}
+         printf 'formatted second file\n' > src/partial.txt
          EOF
-         status=0
-         timeout 20 /root/.dotnet/tools/husky run --name check || status=$?
-         {{(succeeds ? "test \"$status\" -eq 0" : "test \"$status\" -ne 0 && test \"$status\" -ne 124")}}
+         timeout 20 /root/.dotnet/tools/husky run --name check
          test "$(git show :src/full.txt)" = 'selected revision'
+         test "$(git show :src/partial.txt)" = 'formatted second file'
          test -z "$(git ls-files -- src/full.txt/child.txt)"
          test ! -e .git/index.lock
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskRestagesContentWithoutChangingIndexMode()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git config core.fileMode true
+         cat > format.sh <<'EOF'
+         set -eu
+         chmod +x src/full.txt src/excluded.txt
+         printf 'formatted\n' > src/full.txt
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'formatted'
+         test "$(git ls-files --stage -- src/full.txt | cut -d ' ' -f1)" = 100644
+         test "$(git ls-files --stage -- src/excluded.txt | cut -d ' ' -f1)" = 100644
+         test -x src/full.txt && test -x src/excluded.txt
          """);
       Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
    }
@@ -108,6 +130,231 @@ public class JoinedRestagingTests(ITestOutputHelper output)
          if /root/.dotnet/tools/husky run --name check; then exit 1; fi
          test "$(git show :src/full.txt)" = 'selected revision'
          test "$(cat src/full.txt)" = 'formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Theory]
+   [InlineData(false)]
+   [InlineData(true)]
+   public async Task JoinedTaskUsesRelativeAlternateIndexFromInvocationDirectory(bool explicitGitPaths)
+   {
+      var setup = explicitGitPaths ? "export GIT_DIR=../.git GIT_WORK_TREE=..;" : ":;";
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + $$"""
+         mkdir launch
+         cp .git/index alternate-index
+         cp .git/index launch/alternate-index
+         printf 'printf "formatted\\n" > src/full.txt\n' > format.sh
+         active=$(cd launch; {{setup}} GIT_INDEX_FILE=alternate-index git rev-parse --path-format=absolute --git-path index)
+         (cd launch; {{setup}} GIT_INDEX_FILE=alternate-index /root/.dotnet/tools/husky run --name check)
+         for candidate in "$repo/alternate-index" "$repo/launch/alternate-index"; do
+            expected='selected revision'
+            if [ "$candidate" = "$active" ]; then expected='formatted'; fi
+            test "$(GIT_INDEX_FILE="$candidate" git show :src/full.txt)" = "$expected"
+         done
+         test "$(GIT_INDEX_FILE="$active" git show :src/full.txt)" = 'formatted'
+         test "$(git show :src/full.txt)" = 'selected revision'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskPublishesThroughASymlinkedAlternateIndex()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         cp .git/index target-index
+         ln -s target-index link-index
+         printf 'printf "formatted\\n" > src/full.txt\n' > format.sh
+         GIT_INDEX_FILE="$repo/link-index" /root/.dotnet/tools/husky run --name check
+         test -L link-index
+         test "$(GIT_INDEX_FILE="$repo/target-index" git show :src/full.txt)" = 'formatted'
+         test "$(git show :src/full.txt)" = 'selected revision'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskRestagesWhenToolSwitchesFromConfiguredCwdToRepositoryRoot()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         mkdir tools
+         sed -i 's/"command":"bash"/"command":"bash","cwd":"tools"/' .husky/task-runner.json
+         cat > tools/format.sh <<'EOF'
+         set -eu
+         cd ..
+         case "$1" in *src/full.txt*) printf 'formatted\n' > src/full.txt ;; *) exit 3 ;; esac
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskRestagesValidUtf8NamesContainingTheReplacementCharacter()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git config core.quotePath false
+         name='src/name�.txt'
+         printf 'staged utf8\n' > "$name"
+         git add -- "$name"
+         cat > format.sh <<'EOF'
+         set -eu
+         case "$1" in *src/name�.txt*) printf 'formatted\n' > src/name�.txt ;; *) exit 3 ;; esac
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show ":$name")" = 'formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Theory]
+   [InlineData(true)]
+   [InlineData(false)]
+   public async Task JoinedTaskUsesFileContentsWhenGitStatCacheLooksClean(bool beforeTask)
+   {
+      var action = beforeTask ? "printf 'SELECTED REVISION\\n' > src/full.txt; touch -r stamp src/full.txt" : ":";
+      var format = beforeTask ? "printf 'formatted alongside an unstaged edit\\n' >> src/full.txt" :
+         "printf 'SELECTED REVISION\\n' > src/full.txt; touch -r stamp src/full.txt";
+      var expected = beforeTask ? "selected revision" : "SELECTED REVISION";
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + $$"""
+         git config core.trustctime false
+         git config core.checkStat minimal
+         touch -t 200001010000 src/full.txt
+         git add -- src/full.txt
+         touch -r src/full.txt stamp
+         {{action}}
+         git diff --quiet -- src/full.txt
+         cat > format.sh <<'EOF'
+         {{format}}
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = '{{expected}}'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskDoesNotRestageTheSourceOfAnUnstagedRename()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git config diff.renames true
+         mv src/full.txt src/renamed.txt
+         git add -N -- src/renamed.txt
+         test "$(git diff --name-status -- src/full.txt src/renamed.txt)" = "$(printf 'R100\tsrc/full.txt\tsrc/renamed.txt')"
+         printf 'printf "recreated\\n" > src/full.txt\n' > format.sh
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'selected revision'
+         test "$(cat src/full.txt)" = 'recreated'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskRespectsExistingAssumeUnchangedFlagsWithIgnoreStatEnabled()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git restore --worktree -- src/partial.txt
+         git update-index --assume-unchanged -- src/partial.txt
+         git config core.ignoreStat true
+         cat > format.sh <<'EOF'
+         printf 'formatted\n' > src/full.txt
+         printf 'not managed\n' > src/partial.txt
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'formatted'
+         test "$(git show :src/partial.txt)" = 'selected revision'
+         test "$(git ls-files -v -- src/full.txt src/partial.txt)" = "$(printf 'H src/full.txt\nh src/partial.txt')"
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskPreservesStoredSkipWorktreeFlagsInSparseCheckouts()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git restore --worktree -- src/partial.txt
+         git sparse-checkout set --cone src docs
+         git update-index --skip-worktree -- src/partial.txt
+         cat > format.sh <<'EOF'
+         printf 'formatted\n' > src/full.txt
+         printf 'not managed\n' > src/partial.txt
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'formatted'
+         test "$(git show :src/partial.txt)" = 'selected revision'
+         test "$(git -c core.sparseCheckout=false ls-files -v -- src/full.txt src/partial.txt)" = "$(printf 'H src/full.txt\nS src/partial.txt')"
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskNoOpDoesNotNeedAnIndexWriteLock()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         cat > format.sh <<'EOF'
+         printf 'another Git writer\n' > .git/index.lock
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(cat .git/index.lock)" = 'another Git writer'
+         test "$(git show :src/full.txt)" = 'selected revision'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskNoOpWorksWithAReadOnlyIndexDirectory()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         printf 'printf "ran\\n" > formatter-ran\n' > format.sh
+         chown -R nobody "$repo"
+         chmod -R a-w .git
+         chmod o+x /root
+         runuser -u nobody -- /root/.dotnet/tools/husky run --name check
+         test "$(cat formatter-ran)" = 'ran'
+         test "$(git -c safe.directory="$repo" show :src/full.txt)" = 'selected revision'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskRestagesOneMatchWhenAnotherMatchIsIndependentlyUnstaged()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git restore --worktree -- src/partial.txt
+         cat > format.sh <<'EOF'
+         set -eu
+         git restore --staged -- src/full.txt
+         printf 'left unstaged\n' > src/full.txt
+         printf 'formatted second file\n' > src/partial.txt
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'base'
+         test "$(cat src/full.txt)" = 'left unstaged'
+         test "$(git show :src/partial.txt)" = 'formatted second file'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskRestagesWithAnInheritedGlobPathspecMode()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         printf 'printf "formatted\\n" > src/full.txt\n' > format.sh
+         GIT_GLOB_PATHSPECS=1 /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'formatted'
          """);
       Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
    }

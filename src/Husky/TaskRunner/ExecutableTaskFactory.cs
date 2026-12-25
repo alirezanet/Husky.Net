@@ -101,14 +101,19 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
       bool noPartial
    )
    {
-      var chunks = GetChunks(totalCommandLength, args);
-      var ordinaryPaths = args.OfType<FileArgumentInfo>().Where(file => file.ArgumentTypes == ArgumentTypes.StagedFile)
-         .Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
-      var chunkLength = chunks.Count;
+      var chunks = GetChunks(totalCommandLength, args).ToArray();
+      var chunkLength = chunks.Length;
+      var joinedBatches = args.Any(arg => arg is JoinedStagedArgumentInfo) ? new JoinedStagedIndex.BatchState() : null;
+      var lastOrdinaryBatch = new Dictionary<string, int>(StringComparer.Ordinal);
+      if (joinedBatches is not null)
+         for (var i = 0; i < chunkLength; i++)
+            foreach (var file in chunks[i].OfType<FileArgumentInfo>().Where(file => file.ArgumentTypes == ArgumentTypes.StagedFile))
+               lastOrdinaryBatch[file.RelativePath] = i;
       var subTasks = new IExecutableTask[chunkLength];
       for (var i = 0; i < chunkLength; i++)
       {
-         var argInfo = chunks.Dequeue();
+         var batch = i;
+         var argInfo = chunks[i];
          var chunkedArgs = argInfo.Select(w => w.Argument).ToArray();
          var taskInfo = new TaskInfo(
             huskyTask.Name!,
@@ -118,7 +123,11 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
             huskyTask.Output ?? OutputTypes.Always,
             argInfo,
             noPartial
-         ) { OrdinaryStagedPaths = ordinaryPaths };
+         )
+         {
+            JoinedBatches = joinedBatches,
+            HasOrdinaryOwnerInThisOrLaterBatch = path => lastOrdinaryBatch.TryGetValue(path, out var owner) && owner >= batch
+         };
          // staged-task
          subTasks[i] = CreateExecutableTask(taskInfo);
       }

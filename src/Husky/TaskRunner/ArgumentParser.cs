@@ -244,7 +244,7 @@ public partial class ArgumentParser : IArgumentParser
       });
       var filesString = string.Join(match.Groups[2].Value, fileList);
       var arg = match.Groups[0].Value.Replace(match.Groups[1].Value, filesString);
-      args.Add(new JoinedStagedArgumentInfo(arg, pathMode, matchFiles));
+      args.Add(new JoinedStagedArgumentInfo(arg, matchFiles));
    }
 
    private static void AddMatchedFiles(

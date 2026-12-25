@@ -28,5 +28,6 @@ public class TaskInfo
    public OutputTypes OutputType { get; set; }
    public ArgumentInfo[] ArgumentInfo { get; set; }
    public bool NoPartial { get; set; }
-   internal IReadOnlySet<string>? OrdinaryStagedPaths { get; init; }
+   internal Func<string, bool>? HasOrdinaryOwnerInThisOrLaterBatch { get; init; }
+   internal JoinedStagedIndex.BatchState? JoinedBatches { get; init; }
 }

@@ -32,12 +32,14 @@ public class StagedTask : ExecutableTask
 
       var ordinary = TaskInfo.ArgumentInfo.OfType<FileArgumentInfo>().Where(file => file.ArgumentTypes == ArgumentTypes.StagedFile)
          .Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
-      var ordinaryInTask = TaskInfo.OrdinaryStagedPaths ?? ordinary;
       Func<Task<double>> execute = ordinary.Count > 0 ? ExecuteOrdinary : base.Execute;
-      // The mixed --no-partial case already uses the legacy Git refresh. Do not change its behavior.
-      if (TaskInfo.NoPartial && ordinaryInTask.Count > 0)
+      // The legacy refresh covers this invocation only. A later joined-only batch may still edit files.
+      var refreshesIndex = TaskInfo.NoPartial && ordinary.Count > 0;
+      if (refreshesIndex && TaskInfo.JoinedBatches is null)
          return execute();
-      return new JoinedStagedIndex(_cliWrap, _git).Run(joinedArgs, ordinaryInTask, TaskInfo.WorkingDirectory, execute);
+      Func<string, bool> skip = refreshesIndex ? _ => true : TaskInfo.HasOrdinaryOwnerInThisOrLaterBatch ?? ordinary.Contains;
+      return new JoinedStagedIndex(_cliWrap, _git).Run(joinedArgs, skip, TaskInfo.JoinedBatches, ordinary,
+         refreshesIndex, execute);
    }
 
    private async Task<double> ExecuteOrdinary()
