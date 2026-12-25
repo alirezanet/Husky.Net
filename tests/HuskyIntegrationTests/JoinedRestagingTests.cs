@@ -160,6 +160,24 @@ public class JoinedRestagingTests(ITestOutputHelper output)
    }
 
    [Fact]
+   public async Task JoinedTaskRespectsCallersRelativeAlternateObjectStore()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         launch=$(mktemp -d)
+         mv .git/objects "$launch/objects"
+         mkdir .git/objects
+         printf 'printf "formatted\\n" > src/full.txt\n' > format.sh
+         cd "$launch"
+         export GIT_DIR="$repo/.git" GIT_WORK_TREE="$repo" GIT_ALTERNATE_OBJECT_DIRECTORIES=objects
+         test "$(git show :src/full.txt)" = 'selected revision'
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show :src/full.txt)" = 'formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
    public async Task JoinedTaskPublishesBlobsToTheCallersRelativeObjectDirectory()
    {
       await using var container = await DockerHelper.StartContainerAsync();
@@ -207,6 +225,26 @@ public class JoinedRestagingTests(ITestOutputHelper output)
          EOF
          /root/.dotnet/tools/husky run --name check
          test "$(git show :src/full.txt)" = 'formatted'
+         """);
+      Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
+   }
+
+   [Fact]
+   public async Task JoinedTaskRestagesQuotedGitPathsWithoutChangingExistingArguments()
+   {
+      await using var container = await DockerHelper.StartContainerAsync();
+      var result = await container.BashAsync(output, Setup + "\n" + """
+         git config core.quotePath true
+         name='src/café.txt'
+         printf 'staged utf8\n' > "$name"
+         git add -- "$name"
+         printf '%s\n' '{"tasks":[{"name":"check","command":"bash","args":["format.sh","include=${staged:;}"]}]}' > .husky/task-runner.json
+         cat > format.sh <<'EOF'
+         set -eu
+         case "$1" in *'"src/caf\303\251.txt"'*) printf 'formatted\n' > src/café.txt ;; *) exit 3 ;; esac
+         EOF
+         /root/.dotnet/tools/husky run --name check
+         test "$(git show ":$name")" = 'formatted'
          """);
       Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
    }

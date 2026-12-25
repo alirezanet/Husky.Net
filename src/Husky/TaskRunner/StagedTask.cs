@@ -38,7 +38,7 @@ public class StagedTask : ExecutableTask
       if (refreshesIndex && TaskInfo.JoinedBatches is null)
          return execute();
       Func<string, bool> skip = refreshesIndex ? _ => true : TaskInfo.HasOrdinaryOwnerInThisOrLaterBatch ?? ordinary.Contains;
-      return new JoinedStagedIndex(_cliWrap, _git).Run(joinedArgs, skip, TaskInfo.JoinedBatches, ordinary,
+      return new JoinedStagedIndex(_cliWrap).Run(joinedArgs, skip, TaskInfo.JoinedBatches, ordinary,
          refreshesIndex, execute);
    }
 

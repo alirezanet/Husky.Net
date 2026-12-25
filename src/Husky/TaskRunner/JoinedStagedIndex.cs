@@ -8,12 +8,10 @@ using Husky.Stdout;
 
 namespace Husky.TaskRunner;
 
-internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
+internal sealed class JoinedStagedIndex(ICliWrap cli)
 {
    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-   private string? _gitDirectory;
-   private string? _commonDirectory;
-   private string? _objectDirectory;
+   private string? _alternateObjectDirectories;
    internal sealed record Entry(string Mode, string ObjectId)
    {
       public bool IsRegular => Mode is "100644" or "100755";
@@ -27,7 +25,6 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
    public async Task<double> Run(JoinedStagedArgumentInfo[] arguments, Func<string, bool> skip, BatchState? batches,
       IReadOnlySet<string> ordinary, bool refreshesIndex, Func<Task<double>> execute)
    {
-      var root = await git.GetGitPathAsync();
       var expected = batches?.ExpectedEntries;
       var paths = arguments.SelectMany(arg => arg.Paths).Where(path => (expected?.ContainsKey(path) ?? true)
             && (batches is { ExpectedEntries: null } || !skip(path) || ordinary.Contains(path) || refreshesIndex))
@@ -42,18 +39,22 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
       try
       {
          var index = await ResolveGitPath("--git-path", "index");
-         if (Environment.GetEnvironmentVariable("GIT_DIR") is not null)
-            _gitDirectory = await ResolveGitPath("--git-dir");
-         if (Environment.GetEnvironmentVariable("GIT_COMMON_DIR") is not null)
-            _commonDirectory = await ResolveGitPath("--git-common-dir");
-         if (Environment.GetEnvironmentVariable("GIT_OBJECT_DIRECTORY") is not null)
-            _objectDirectory = await ResolveGitPath("--git-path", "objects");
+         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GIT_ALTERNATE_OBJECT_DIRECTORIES")))
+         {
+            // Some Git commands switch to the worktree internally. Let Git resolve its alternates before that switch.
+            const string prefix = "alternate: ";
+            var report = await Output(cli.Wrap("git").WithArguments(["count-objects", "-v"]));
+            _alternateObjectDirectories = string.Join(Path.PathSeparator, report.Split('\n')
+               .Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
+               .Select(line => line[prefix.Length..].TrimEnd('\r'))
+               .Select(path => path.StartsWith('"') ? path : $"\"{path}\""));
+         }
          scratch = Directory.CreateTempSubdirectory("husky-index-");
          var snapshot = Path.Combine(scratch.FullName, "index");
          File.Copy(index, snapshot);
          if (OperatingSystem.IsWindows())
             File.SetAttributes(snapshot, File.GetAttributes(snapshot) & ~FileAttributes.ReadOnly);
-         return await RunWithSnapshot(root, index, snapshot, paths, skip, batches, ordinary, refreshesIndex, async () =>
+         return await RunWithSnapshot(index, snapshot, paths, skip, batches, ordinary, refreshesIndex, async () =>
          {
             commandStarted = true;
             var elapsed = await execute();
@@ -78,11 +79,11 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
       }
    }
 
-   private async Task<double> RunWithSnapshot(string root, string index, string pending, HashSet<string> paths,
+   private async Task<double> RunWithSnapshot(string index, string pending, HashSet<string> paths,
       Func<string, bool> skip, BatchState? batches, IReadOnlySet<string> ordinary, bool refreshesIndex, Func<Task<double>> execute)
    {
       var expected = batches?.ExpectedEntries;
-      var original = await ReadSelected(root, pending, paths);
+      var original = await ReadSelected(pending, paths);
       if (expected is not null)
       {
          foreach (var path in paths.Where(path => !skip(path)))
@@ -97,8 +98,8 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
       {
          // Reinstall the same entries on the private index to clear their cached size, timestamps and fsmonitor bits.
          // A same-size edit with an unchanged timestamp must not be mistaken for a fully staged file or a no-op.
-         await WriteEntries(root, pending, original);
-         var unstaged = await ReadRecords(Git(root, ["diff", "--name-only", "--no-ext-diff", "--no-relative", "--no-renames", "-z"], pending));
+         await WriteEntries(pending, original);
+         var unstaged = await ReadRecords(Git(["diff", "--name-only", "--no-ext-diff", "--no-relative", "--no-renames", "-z"], pending));
          foreach (var path in unstaged)
             original.Remove(path);
       }
@@ -115,7 +116,7 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
          var owned = expected.Keys.Where(path => refreshesIndex || ordinary.Contains(path)).ToHashSet(StringComparer.Ordinal);
          if (owned.Count > 0)
          {
-            var current = await ReadEntries(root, index, owned);
+            var current = await ReadEntries(index, owned);
             foreach (var path in owned)
             {
                if (current.TryGetValue(path, out var entry))
@@ -128,11 +129,11 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
       if (original.Count > 0)
       {
          // Discard any stat refresh Git may have performed during the pre-task diff.
-         await WriteEntries(root, pending, original);
-         var updates = await FormatEntries(root, pending, original);
+         await WriteEntries(pending, original);
+         var updates = await FormatEntries(pending, original);
          if (updates.Count > 0)
          {
-            await Publish(root, index, original, updates);
+            await Publish(index, original, updates);
             if (expected is not null)
                foreach (var (path, entry) in updates)
                   expected[path] = entry;
@@ -141,14 +142,13 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
       return elapsed;
    }
 
-   private async Task<Dictionary<string, Entry>> FormatEntries(string root, string pending, Dictionary<string, Entry> original)
+   private async Task<Dictionary<string, Entry>> FormatEntries(string pending, Dictionary<string, Entry> original)
    {
       // Let Git read only the matched working-copy paths, without taking the active index lock.
       var paths = original.Keys.ToHashSet(StringComparer.Ordinal);
-      var add = await WithPaths(Git(root,
-         ["--literal-pathspecs", "add", "--update", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"], pending,
-         literalPaths: true),
-         string.Join('\0', paths) + '\0').WithValidation(CommandResultValidation.None).ExecuteBufferedAsync();
+      var add = await WithPaths(Git(
+         ["add", "--update", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"], pending),
+         string.Concat(paths.Select(path => $":(top,literal){path}\0"))).WithValidation(CommandResultValidation.None).ExecuteBufferedAsync();
       if (add.ExitCode != 0)
       {
          if (add.ExitCode != 1)
@@ -156,12 +156,12 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
          "Git could not add some joined files. Their staged versions were left unchanged.".Husky(ConsoleColor.Yellow);
          add.StandardError.LogVerbose();
       }
-      var formatted = await ReadEntries(root, pending, paths);
+      var formatted = await ReadEntries(pending, paths);
       return original.Where(pair => formatted.TryGetValue(pair.Key, out var entry) && entry.IsRegular && entry.ObjectId != pair.Value.ObjectId)
          .ToDictionary(pair => pair.Key, pair => pair.Value with { ObjectId = formatted[pair.Key].ObjectId }, StringComparer.Ordinal);
    }
 
-   private async Task Publish(string root, string index, Dictionary<string, Entry> original,
+   private async Task Publish(string index, Dictionary<string, Entry> original,
       Dictionary<string, Entry> updates)
    {
       // The final rename must stay on the index's filesystem; the scratch snapshot need not be there.
@@ -174,7 +174,7 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
          // Copy the current index under the lock. Publish only verified content changes, never the `git add` result itself.
          File.Copy(index, pending);
          var paths = updates.Keys.ToHashSet(StringComparer.Ordinal);
-         var current = await ReadSelected(root, pending, paths);
+         var current = await ReadSelected(pending, paths);
          foreach (var path in paths)
          {
             if (!current.TryGetValue(path, out var entry))
@@ -184,7 +184,7 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
          }
          if (updates.Count == 0)
             return;
-         await WriteEntries(root, pending, updates);
+         await WriteEntries(pending, updates);
          File.Move(pending, lockFile, overwrite: true);
          File.Move(lockFile, index, overwrite: true);
          published = true;
@@ -197,26 +197,26 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
       }
    }
 
-   private Task<BufferedCommandResult> WriteEntries(string root, string index, Dictionary<string, Entry> entries)
+   private Task<BufferedCommandResult> WriteEntries(string index, Dictionary<string, Entry> entries)
    {
       var records = string.Concat(entries.Select(pair => $"{pair.Value.Mode} {pair.Value.ObjectId}\t{pair.Key}\0"));
-      return WithPaths(Git(root, ["update-index", "-z", "--index-info"], index), records).ExecuteBufferedAsync();
+      return WithPaths(Git(["update-index", "-z", "--index-info"], index), records).ExecuteBufferedAsync();
    }
 
    private static CommandException IndexChanged() =>
       new("The Git index changed while the task was running. The current batch was not re-staged; retry the task.");
 
-   private async Task<Dictionary<string, Entry>> ReadSelected(string root, string index, HashSet<string> paths)
+   private async Task<Dictionary<string, Entry>> ReadSelected(string index, HashSet<string> paths)
    {
-      var staged = (await ReadRecords(Git(root, ["diff", "--cached", "--name-only", "--diff-filter=AM", "--no-renames",
+      var staged = (await ReadRecords(Git(["diff", "--cached", "--name-only", "--diff-filter=AM", "--no-renames",
          "--no-relative", "--no-ext-diff", "--ita-invisible-in-index", "-z"], index))).ToHashSet(StringComparer.Ordinal);
-      return (await ReadEntries(root, index, paths)).Where(pair => staged.Contains(pair.Key) && pair.Value.IsRegular)
+      return (await ReadEntries(index, paths)).Where(pair => staged.Contains(pair.Key) && pair.Value.IsRegular)
          .ToDictionary(StringComparer.Ordinal);
    }
 
-   private async Task<Dictionary<string, Entry>> ReadEntries(string root, string index, HashSet<string> paths)
+   private async Task<Dictionary<string, Entry>> ReadEntries(string index, HashSet<string> paths)
    {
-      var output = await ReadRecords(Git(root, ["ls-files", "-v", "--stage", "--full-name", "-z"], index));
+      var output = await ReadRecords(Git(["ls-files", "-v", "--stage", "--full-name", "-z", "--", ":/"], index));
       var entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
       foreach (var line in output)
       {
@@ -234,26 +234,18 @@ internal sealed class JoinedStagedIndex(ICliWrap cli, IGit git)
    }
 
    // Preserve the stored flags: ignoreStat would set assume-unchanged and sparse checkout can clear skip-worktree.
-   private Command Git(string root, string[] arguments, string index, bool literalPaths = false) => cli.Wrap("git")
-      .WithArguments(["-C", root, "-c", "core.ignoreStat=false", "-c", "core.sparseCheckout=false", ..arguments])
+   // Stay in the caller's directory so Git resolves all relative repository and object-store settings as usual.
+   private Command Git(string[] arguments, string index) => cli.Wrap("git")
+      .WithArguments(["-c", "core.ignoreStat=false", "-c", "core.sparseCheckout=false", ..arguments])
       .WithEnvironmentVariables(env =>
       {
          env.Set("GIT_INDEX_FILE", index);
-         if (literalPaths)
-         {
-            env.Set("GIT_LITERAL_PATHSPECS", null);
-            env.Set("GIT_GLOB_PATHSPECS", null);
-            env.Set("GIT_NOGLOB_PATHSPECS", null);
-            env.Set("GIT_ICASE_PATHSPECS", null);
-         }
-         if (_gitDirectory is not null)
-            env.Set("GIT_DIR", _gitDirectory);
-         if (_commonDirectory is not null)
-            env.Set("GIT_COMMON_DIR", _commonDirectory);
-         if (_objectDirectory is not null)
-            env.Set("GIT_OBJECT_DIRECTORY", _objectDirectory);
-         if (Environment.GetEnvironmentVariable("GIT_WORK_TREE") is not null)
-            env.Set("GIT_WORK_TREE", root);
+         if (_alternateObjectDirectories is not null)
+            env.Set("GIT_ALTERNATE_OBJECT_DIRECTORIES", _alternateObjectDirectories);
+         env.Set("GIT_LITERAL_PATHSPECS", null);
+         env.Set("GIT_GLOB_PATHSPECS", null);
+         env.Set("GIT_NOGLOB_PATHSPECS", null);
+         env.Set("GIT_ICASE_PATHSPECS", null);
       });
 
    private async Task<string> ResolveGitPath(params string[] args)
