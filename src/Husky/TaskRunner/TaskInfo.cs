@@ -28,4 +28,5 @@ public class TaskInfo
    public OutputTypes OutputType { get; set; }
    public ArgumentInfo[] ArgumentInfo { get; set; }
    public bool NoPartial { get; set; }
+   internal IReadOnlySet<string>? OrdinaryStagedPaths { get; init; }
 }

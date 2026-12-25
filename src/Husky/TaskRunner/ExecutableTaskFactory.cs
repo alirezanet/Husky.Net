@@ -103,6 +103,8 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
    )
    {
       var chunks = GetChunks(totalCommandLength, args);
+      var ordinaryPaths = args.OfType<FileArgumentInfo>().Where(file => file.ArgumentTypes == ArgumentTypes.StagedFile)
+         .Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
       var chunkLength = chunks.Count;
       var subTasks = new IExecutableTask[chunkLength];
       for (var i = 0; i < chunkLength; i++)
@@ -117,7 +119,7 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
             huskyTask.Output ?? OutputTypes.Always,
             argInfo,
             noPartial
-         );
+         ) { OrdinaryStagedPaths = ordinaryPaths };
          // staged-task
          subTasks[i] = CreateExecutableTask(taskInfo);
       }
@@ -176,7 +178,9 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
             fileCounter += 1;
          }
 
-         chunks.Enqueue(chunk.ToArray());
+         // A joined argument is repeated in real chunks, not run again in an empty tail chunk.
+         if (fileCounter > 0 || !args.Any(arg => arg is JoinedStagedArgumentInfo))
+            chunks.Enqueue(chunk.ToArray());
       }
 
       return chunks;
