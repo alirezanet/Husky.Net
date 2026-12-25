@@ -26,25 +26,23 @@ public class StagedTask : ExecutableTask
 
    public override async Task<double> Execute()
    {
-
       if (TaskInfo.NoPartial) return await NormalExecution();
 
-      // Check if any partial staged files are present
+      var stagedPaths = TaskInfo.ArgumentInfo.SelectMany(argument => argument switch
+      {
+         JoinedStagedArgumentInfo joined => joined.Files.Select(file => file.RelativePath),
+         FileArgumentInfo { ArgumentTypes: ArgumentTypes.StagedFile } file => [file.RelativePath],
+         _ => Array.Empty<string>()
+      }).Distinct().ToArray();
       var diffNames = await _git.GetDiffNameOnlyAsync();
-      var fileArgumentInfo = TaskInfo.ArgumentInfo.OfType<FileArgumentInfo>().ToList();
-      var partialStagedFiles = fileArgumentInfo
-         .IntersectBy(diffNames, q => q.RelativePath)
-         .ToList();
+      var partialPaths = stagedPaths.Intersect(diffNames).ToArray();
+      var rootPath = await _git.GetGitPathAsync();
 
-      var hasAnyPartialStagedFiles = partialStagedFiles.Any();
-
-      if (hasAnyPartialStagedFiles)
-         return await PartialExecution(partialStagedFiles);
-
-      var executionTime = await base.Execute();
-      await ReStageFiles(partialStagedFiles);
+      var executionTime = partialPaths.Length == 0
+         ? await base.Execute()
+         : await PartialExecution(rootPath, partialPaths);
+      await ReStageFiles(rootPath, stagedPaths.Except(partialPaths).ToArray());
       return executionTime;
-
    }
 
    private async Task<double> NormalExecution()
@@ -64,158 +62,97 @@ public class StagedTask : ExecutableTask
       return executionTime;
    }
 
-   private async Task<double> PartialExecution(List<FileArgumentInfo> partialStagedFiles)
+   private async Task<double> PartialExecution(string rootPath, string[] partialPaths)
    {
-      var arguments = TaskInfo.Arguments.ToList();
-      var tmpFiles = new List<DiffRecord>();
-
-      var stagedRecord = await GetStagedRecord();
-
+      var stagedRecords = (await _git.GetDiffStagedRecord()).Select(ParseDiff)
+         .Where(record => record.Mode is "100644" or "100755")
+         .ToDictionary(record => record.Path);
+      var tempFiles = new Dictionary<string, TemporaryFile>();
       using var scope = new DisposableScope(() => "Cleaning up ...".LogVerbose());
 
-      foreach (var psf in partialStagedFiles)
+      foreach (var path in partialPaths)
       {
-         // create temp file
-         var tmpFile = scope.Using(new TemporaryFile(_fileSystem, psf));
-
-         // find the diff record for the file
-         var record = stagedRecord.First(q => q.src_path == psf.RelativePath);
-         var hash = record.dst_hash;
-
-         // add staged content to temp file
-         {
-            await using var output = _fileSystem.File.Create(tmpFile);
-            await (_cliWrap.Wrap("git").WithArguments(new[] { "cat-file", "blob", hash }!) | output).ExecuteAsync();
-         }
-
-         // insert the temporary file into the arguments
-         var index = arguments.FindIndex(q => q == psf.Argument);
-         arguments.Insert(index, tmpFile);
-
-         // keep track of the temporary files and diff records
-         tmpFiles.Add(record with { tmp_path = tmpFile });
+         if (!stagedRecords.TryGetValue(path, out var record))
+            throw new CommandException($"Could not find a staged regular file for '{path}'.");
+         var file = new FileArgumentInfo(ArgumentTypes.StagedFile, PathModes.Absolute, path, Path.GetFullPath(path, rootPath));
+         var tempFile = scope.Using(new TemporaryFile(_fileSystem, file));
+         await using var output = _fileSystem.File.Create(tempFile);
+         await (_cliWrap.Wrap("git").WithArguments(["-C", rootPath, "cat-file", "blob", record.Hash]) | output).ExecuteAsync();
+         tempFiles.Add(path, tempFile);
       }
 
-      // update arguments (add tmp files)
+      string TempPathFor(FileArgumentInfo file, TemporaryFile tempFile) => file.PathMode == PathModes.Relative
+         ? Path.GetRelativePath(TaskInfo.WorkingDirectory, tempFile)
+         : tempFile;
+
+      var originalArguments = TaskInfo.Arguments;
+      var arguments = new List<string>();
+      for (var index = 0; index < originalArguments.Length; index++)
+      {
+         switch (TaskInfo.ArgumentInfo[index])
+         {
+            case JoinedStagedArgumentInfo joined:
+               arguments.Add(joined.WithPaths(file => tempFiles.TryGetValue(file.RelativePath, out var tempFile)
+                  ? TempPathFor(file, tempFile)
+                  : file.Argument));
+               break;
+            case FileArgumentInfo { ArgumentTypes: ArgumentTypes.StagedFile } file
+               when tempFiles.TryGetValue(file.RelativePath, out var tempFile):
+               // Keep the existing behavior for unjoined arguments: format both copies.
+               arguments.Add(TempPathFor(file, tempFile));
+               arguments.Add(originalArguments[index]);
+               break;
+            default:
+               arguments.Add(originalArguments[index]);
+               break;
+         }
+      }
+
+      double executionTime;
       TaskInfo.Arguments = arguments.ToArray();
-
-      // execute the task to format all staged files and temporary files
-      var executionTime = await base.Execute();
-
-      // stage temporary files
-      foreach (var tf in tmpFiles)
+      try
       {
-         // add formatted temp file to git database
-         var result = await _git.ExecBufferedAsync(["hash-object", "-w", tf.tmp_path!]);
-         var newHash = result.StandardOutput.Trim();
-
-         // check if the partial hash exists
-         if (string.IsNullOrEmpty(newHash))
-         {
-            throw new CommandException(
-               "Failed to hash temp file. Please check the partial staged files."
-            );
-         }
-
-         if (newHash != tf.dst_hash)
-         {
-            $"Updating index entry for {tf.src_path}".LogVerbose();
-            await _git.ExecAsync(
-               new[] { "update-index", "--cacheinfo", $"{tf.dst_mode},{newHash},{tf.src_path}" }
-            );
-         }
-         else
-         {
-            $"file {tf.src_path} did not changed by formatters".LogVerbose();
-         }
+         executionTime = await base.Execute();
+      }
+      finally
+      {
+         TaskInfo.Arguments = originalArguments;
       }
 
-      // re-staged staged files
-      await ReStageFiles(partialStagedFiles);
+      foreach (var (path, file) in tempFiles)
+      {
+         var record = stagedRecords[path];
+         var result = await _git.ExecBufferedAsync(["-C", rootPath, "hash-object", "-w", file]);
+         var newHash = result.StandardOutput.Trim();
+         if (string.IsNullOrEmpty(newHash))
+            throw new CommandException($"Failed to hash the temporary file for '{path}'.");
+         if (newHash == record.Hash)
+            continue;
+
+         $"Updating index entry for {path}".LogVerbose();
+         await _git.ExecBufferedAsync(["-C", rootPath, "update-index", "--cacheinfo", $"{record.Mode},{newHash},{path}"]);
+      }
 
       return executionTime;
    }
 
-   private async Task ReStageFiles(IEnumerable<FileArgumentInfo> partialStagedFiles)
+   private async Task ReStageFiles(string rootPath, string[] paths)
    {
-      var stagedFiles = TaskInfo.ArgumentInfo
-         .OfType<FileArgumentInfo>()
-         .Where(q => q.ArgumentTypes == ArgumentTypes.StagedFile)
-         .Except(partialStagedFiles)
-         .Select(q => q.RelativePath)
-         .ToList();
-
-      if (stagedFiles.Any())
-      {
-         "Re-staging staged files...".LogVerbose();
-         string.Join(Environment.NewLine, stagedFiles).LogVerbose();
-         
-         // Build git add command with file paths as separate arguments
-         List<string> gitAddArgs = ["add", ..stagedFiles];
-         await _git.ExecAsync(gitAddArgs);
-      }
+      if (paths.Length == 0)
+         return;
+      "Re-staging staged files...".LogVerbose();
+      string.Join(Environment.NewLine, paths).LogVerbose();
+      await _git.ExecBufferedAsync(["-C", rootPath, "--literal-pathspecs", "add", "--", ..paths]);
    }
 
-   private async Task<List<DiffRecord>> GetStagedRecord()
+   private static StagedRecord ParseDiff(string diff)
    {
-      var diffStaged = await _git.GetDiffStagedRecord();
-      var parsedDiff = diffStaged.Select(ParseDiff).AsQueryable();
-      var stagedRecord = parsedDiff
-         .Where(
-            x =>
-               x.dst_mode != "120000" // symlinks
-               && TaskInfo.ArgumentInfo
-                  .OfType<FileArgumentInfo>()
-                  .Where(q => q.ArgumentTypes == ArgumentTypes.StagedFile)
-                  .Select(q => q.RelativePath)
-                  .Contains(x.src_path)
-         )
-         .ToList();
-      return stagedRecord;
-   }
-
-   private static DiffRecord ParseDiff(string diff)
-   {
-      // Format: src_mode dst_mode src_hash dst_hash status/score? src_path dst_path?
-      var diff_pat = new Regex(
-         @"^:(\d+) (\d+) ([a-f0-9]+) ([a-f0-9]+) ([A-Z])(\d+)?\t([^\t]+)(?:\t([^\t]+))?$"
-      );
-      var match = diff_pat.Match(diff);
+      // Format: old-mode new-mode old-hash new-hash status, then a tab and the literal path.
+      var match = Regex.Match(diff, @"^:\d+ (\d+) [a-f0-9]+ ([a-f0-9]+) [AM]\t(.+)$", RegexOptions.Singleline);
       if (!match.Success)
-         throw new CommandException("Failed to parse diff-index line:  + diff");
-
-      return new DiffRecord(
-         UnlessZeroed(match.Groups[1].Value),
-         UnlessZeroed(match.Groups[2].Value),
-         UnlessZeroed(match.Groups[3].Value),
-         UnlessZeroed(match.Groups[4].Value),
-         match.Groups[5].Value,
-         int.TryParse(match.Groups[6].Value, out var score) ? score : null,
-         match.Groups[7].Value,
-         match.Groups[8].Value
-      );
+         throw new CommandException($"Failed to parse staged diff: {diff}");
+      return new StagedRecord(match.Groups[1].Value, match.Groups[2].Value, match.Groups[3].Value);
    }
 
-   /// <summary>
-   /// Returns the argument unless the argument is a string of zeroes, in which case
-   /// returns `None`
-   /// </summary>
-   /// <param name="s"></param>
-   private static string? UnlessZeroed(string s)
-   {
-      var zeroed_pat = new Regex(@"^0+$");
-      return zeroed_pat.IsMatch(s) ? null : s;
-   }
-
-   private record DiffRecord(
-      string? src_mode,
-      string? dst_mode,
-      string? src_hash,
-      string? dst_hash,
-      string? status,
-      int? score,
-      string? src_path,
-      string? dst_path,
-      TemporaryFile? tmp_path = null
-   );
+   private record StagedRecord(string Mode, string Hash, string Path);
 }

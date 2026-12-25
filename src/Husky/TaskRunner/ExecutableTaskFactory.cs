@@ -48,6 +48,7 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
       if (
          RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
          && totalCommandLength > MAX_ARG_LENGTH
+         && (!argsInfo.Any(arg => arg is JoinedStagedArgumentInfo) || argsInfo.Any(arg => arg is FileArgumentInfo))
       )
          return CreateChunkTask(huskyTask, totalCommandLength, argsInfo, cwd, options.NoPartial);
 
@@ -138,7 +139,7 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
       );
 
       var totalFiles = args.Count(
-         a => a.ArgumentTypes is ArgumentTypes.File or ArgumentTypes.StagedFile
+         a => a is not JoinedStagedArgumentInfo && a.ArgumentTypes is ArgumentTypes.File or ArgumentTypes.StagedFile
       );
       var totalFilePerChunk = (int)Math.Ceiling(totalFiles / chunkSize);
 
@@ -151,7 +152,8 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
          foreach (var arg in args)
          {
             // add normal arguments
-            if (arg.ArgumentTypes == ArgumentTypes.Static)
+            // A joined list is an indivisible argument, even when other file arguments are chunked.
+            if (arg.ArgumentTypes == ArgumentTypes.Static || arg is JoinedStagedArgumentInfo)
             {
                chunk.Add(arg);
                continue;

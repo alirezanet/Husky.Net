@@ -46,8 +46,8 @@ namespace HuskyTest.Services
          // Arrange
          var git = new Git(_cliWrap);
          var now = DateTime.UtcNow;
-         var gitOutput = $"myfile.cs{Environment.NewLine}mysecondfile.cs{Environment.NewLine}src\\mythirdfile.cs";
-         _cliWrap.ExecBufferedAsync("git", "diff --staged --name-only --no-ext-diff --diff-filter=AM").Returns(Task.FromResult(new CliWrap.Buffered.BufferedCommandResult(0, now, now, gitOutput, string.Empty)));
+         var gitOutput = "myfile.cs\0mysecondfile.cs\0src/mythirdfile.cs\0";
+         _cliWrap.ExecBufferedAsync("git", "diff --staged --name-only -z --no-relative --no-ext-diff --diff-filter=AM").Returns(Task.FromResult(new CliWrap.Buffered.BufferedCommandResult(0, now, now, gitOutput, string.Empty)));
 
          // Act
          var stagedFiles = await git.GetStagedFilesAsync();
@@ -62,7 +62,7 @@ namespace HuskyTest.Services
             {
                "myfile.cs",
                "mysecondfile.cs",
-               "src\\mythirdfile.cs"
+               "src/mythirdfile.cs"
             });
       }
 
@@ -72,8 +72,8 @@ namespace HuskyTest.Services
          // Arrange
          var git = new Git(_cliWrap);
          var now = DateTime.UtcNow;
-         var gitOutput = $"src/Private Assemblies/MyController.cs{Environment.NewLine}My Project/Test.cs{Environment.NewLine}file with spaces.cs";
-         _cliWrap.ExecBufferedAsync("git", "diff --staged --name-only --no-ext-diff --diff-filter=AM").Returns(Task.FromResult(new CliWrap.Buffered.BufferedCommandResult(0, now, now, gitOutput, string.Empty)));
+         var gitOutput = "src/Private Assemblies/MyController.cs\0My Project/Test.cs\0 file with spaces.cs\0";
+         _cliWrap.ExecBufferedAsync("git", "diff --staged --name-only -z --no-relative --no-ext-diff --diff-filter=AM").Returns(Task.FromResult(new CliWrap.Buffered.BufferedCommandResult(0, now, now, gitOutput, string.Empty)));
 
          // Act
          var stagedFiles = await git.GetStagedFilesAsync();
@@ -88,7 +88,7 @@ namespace HuskyTest.Services
             {
                "src/Private Assemblies/MyController.cs",
                "My Project/Test.cs",
-               "file with spaces.cs"
+               " file with spaces.cs"
             });
       }
 

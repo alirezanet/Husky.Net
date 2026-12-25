@@ -35,13 +35,11 @@ public class Git : IGit
    {
       try
       {
-         var result = await ExecBufferedAsync("diff --name-only");
+         var result = await ExecBufferedAsync("diff --name-only -z --no-relative --no-ext-diff --no-renames");
          if (result.ExitCode != 0)
             throw new Exception($"Exit code: {result.ExitCode}"); // break execution
 
-         return result.StandardOutput
-             .Trim()
-             .Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+         return result.StandardOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries);
       }
       catch (Exception e)
       {
@@ -130,14 +128,15 @@ public class Git : IGit
       try
       {
          var result = await ExecBufferedAsync(
-             "diff-index --cached --diff-filter=AM --no-renames HEAD"
+             "diff --cached --raw --no-abbrev -z --no-relative --no-ext-diff --diff-filter=AM --no-renames"
          );
          if (result.ExitCode != 0)
             throw new Exception($"Exit code: {result.ExitCode}"); // break execution
 
-         return result.StandardOutput
-             .Trim()
-             .Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+         return result.StandardOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+             .Chunk(2)
+             .Select(record => string.Join('\t', record))
+             .ToArray();
       }
       catch (Exception e)
       {
@@ -259,14 +258,12 @@ public class Git : IGit
       {
          // '--diff-filter=AM', # select only file additions and modifications
          var result = await ExecBufferedAsync(
-             "diff --staged --name-only --no-ext-diff --diff-filter=AM"
+             "diff --staged --name-only -z --no-relative --no-ext-diff --diff-filter=AM"
          );
          if (result.ExitCode != 0)
             throw new Exception($"Exit code: {result.ExitCode}"); // break execution
 
-         return result.StandardOutput
-             .Trim()
-             .Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+         return result.StandardOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries);
       }
       catch (Exception e)
       {

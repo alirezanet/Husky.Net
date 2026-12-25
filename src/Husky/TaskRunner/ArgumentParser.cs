@@ -98,7 +98,7 @@ public partial class ArgumentParser : IArgumentParser
       return args.ToArray();
    }
 
-   private async Task AddStagedFiles(Matcher matcher, ICollection<ArgumentInfo> args, PathModes pathMode, Match? match = null)
+   private async Task AddStagedFiles(Matcher matcher, List<ArgumentInfo> args, PathModes pathMode, Match? match = null)
    {
       var stagedFiles = (await _git.GetStagedFilesAsync())
           .Where(q => !string.IsNullOrWhiteSpace(q))
@@ -111,10 +111,11 @@ public partial class ArgumentParser : IArgumentParser
       var matches = matcher.Match(stagedFiles);
       var gitPath = await _git.GetGitPathAsync();
 
+      var files = GetMatchedFiles(pathMode, ArgumentTypes.StagedFile, matches, gitPath);
       if (match is null || !match.Success)
-         AddMatchedFiles(args, pathMode, ArgumentTypes.StagedFile, matches, gitPath);
-      else
-         AddStaticMatchedFiles(args, pathMode, matches, gitPath, match);
+         args.AddRange(files);
+      else if (matches.HasMatches)
+         args.Add(new JoinedStagedArgumentInfo(match.Value, match.Groups[1].Value, match.Groups[2].Value, files.ToArray()));
    }
 
    private async Task AddCustomVariable(
@@ -143,7 +144,7 @@ public partial class ArgumentParser : IArgumentParser
           .Select(q => Path.IsPathFullyQualified(q) ? Path.GetRelativePath(gitPath, q) : q);
       var matches = matcher.Match(gitPath, files);
       var argumentType = huskyVariable.Staged ? ArgumentTypes.StagedFile : ArgumentTypes.CustomVariable;
-      AddMatchedFiles(args, pathMode, argumentType, matches, gitPath);
+      args.AddRange(GetMatchedFiles(pathMode, argumentType, matches, gitPath));
    }
 
    private async Task<IEnumerable<string>> GetCustomVariableOutput(HuskyVariable variable)
@@ -197,7 +198,7 @@ public partial class ArgumentParser : IArgumentParser
       matcher.AddExclude($"{gitDir}/**");
 
       var matches = matcher.Match(gitPath, files);
-      AddMatchedFiles(args, pathMode, ArgumentTypes.File, matches, gitPath);
+      args.AddRange(GetMatchedFiles(pathMode, ArgumentTypes.File, matches, gitPath));
    }
 
    private async Task AddGitFiles(Matcher matcher, List<ArgumentInfo> args, PathModes pathMode)
@@ -207,7 +208,7 @@ public partial class ArgumentParser : IArgumentParser
          return;
       var matches = matcher.Match(gitFiles);
       var gitPath = await _git.GetGitPathAsync();
-      AddMatchedFiles(args, pathMode, ArgumentTypes.File, matches, gitPath);
+      args.AddRange(GetMatchedFiles(pathMode, ArgumentTypes.File, matches, gitPath));
    }
 
    private async Task AddLastCommit(Matcher matcher, List<ArgumentInfo> args, PathModes pathMode)
@@ -219,36 +220,10 @@ public partial class ArgumentParser : IArgumentParser
          return;
       var matches = matcher.Match(lastCommitFiles);
       var gitPath = await _git.GetGitPathAsync();
-      AddMatchedFiles(args, pathMode, ArgumentTypes.File, matches, gitPath);
+      args.AddRange(GetMatchedFiles(pathMode, ArgumentTypes.File, matches, gitPath));
    }
 
-   private static void AddStaticMatchedFiles(
-      ICollection<ArgumentInfo> args,
-      PathModes pathMode,
-      PatternMatchingResult matches,
-      string rootPath,
-      Match match)
-   {
-      if (!matches.HasMatches)
-         return;
-
-      var matchFiles = matches.Files.Select(q => $"{q.Path}").ToArray();
-      LogMatchedFiles(matchFiles);
-
-      var fileList = matchFiles.Select(f => pathMode switch
-      {
-         PathModes.Relative => f,
-         PathModes.Absolute => Path.GetFullPath(f, rootPath),
-         _ => throw new ArgumentOutOfRangeException(nameof(HuskyTask.PathMode), pathMode,
-            "Invalid path mode. Supported modes: (relative | absolute)")
-      });
-      var filesString = string.Join(match.Groups[2].Value, fileList);
-      var arg = match.Groups[0].Value.Replace(match.Groups[1].Value, filesString);
-      args.Add(new ArgumentInfo(ArgumentTypes.Static, arg));
-   }
-
-   private static void AddMatchedFiles(
-      ICollection<ArgumentInfo> args,
+   private static IEnumerable<FileArgumentInfo> GetMatchedFiles(
       PathModes pathMode,
       ArgumentTypes argumentType,
       PatternMatchingResult matches,
@@ -256,24 +231,17 @@ public partial class ArgumentParser : IArgumentParser
    )
    {
       if (!matches.HasMatches)
-         return;
+         yield break;
       var matchFiles = matches.Files.Select(q => $"{q.Path}").ToArray();
       LogMatchedFiles(matchFiles);
       foreach (var f in matchFiles)
          switch (pathMode)
          {
             case PathModes.Relative:
-               args.Add(new FileArgumentInfo(argumentType, pathMode, f));
+               yield return new FileArgumentInfo(argumentType, pathMode, f);
                break;
             case PathModes.Absolute:
-               args.Add(
-                   new FileArgumentInfo(
-                       argumentType,
-                       pathMode,
-                       f,
-                       Path.GetFullPath(f, rootPath)
-                   )
-               );
+               yield return new FileArgumentInfo(argumentType, pathMode, f, Path.GetFullPath(f, rootPath));
                break;
             default:
                throw new ArgumentOutOfRangeException(
