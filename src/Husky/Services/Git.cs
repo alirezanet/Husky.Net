@@ -125,6 +125,16 @@ public class Git : IGit
       }
    }
 
+   /// <inheritdoc/>
+   public async Task<bool> IsWorkTreeRoot(string path)
+   {
+      // The command:
+      // - prints `true` plus the path from `path` up to the top level. (the path is empty at the top level)
+      // - prints `false` in a bare repository or inside the git directory.
+      var result = await ExecBufferedAsync($"-C \"{path}\" rev-parse --is-inside-work-tree --show-cdup");
+      return result.ExitCode == 0 && result.StandardOutput.Trim() == "true";
+   }
+
    public async Task<string[]> GetDiffStagedRecord()
    {
       try
