@@ -57,6 +57,9 @@ There are some variables that you can use in your task arguments (`args`).
 
 - **${staged}**
   - returns the list of currently staged files
+  - use `${staged:;}` to pass the matching staged paths as one semicolon-separated argument, for example `--include=${staged:;}`
+  - after a successful task, re-staging for joined arguments is limited to matching regular files that were fully staged when the task started. For those files, re-staging uses the working copy, including edits made during the task. This does not change how plain `${staged}` or its `--no-partial` behavior works.
+  - include/exclude filters select the files Husky passes to the command. They do not prevent the external command from editing other files.
 - **${last-commit}**
   - returns last commit changed files
 - **${git-files}**
@@ -71,12 +74,6 @@ e.g.
 ``` json:no-line-numbers:no-v-pre
 "args": [ "${staged}" ]
 ```
-
-### Joined staged filenames
-
-Use `${staged:;}` when a tool expects a semicolon-separated list in a single argument, for example `"args": ["--files=${staged:;}"]`. A successful task re-stages changes to those files. In the default partial-staging mode, a partially staged regular file in a joined-only list is formatted from its staged contents; unstaged edits remain in the working tree.
-
-Choose a separator that cannot appear in the rendered paths. If substituting a temporary staged path would make a list ambiguous, Husky stops rather than passing incorrect paths to the task. Use ordinary `${staged}` if the tool accepts one file per argument. For files re-staged by the joined argument itself, if another Git operation changes a selected index entry while the formatter runs, Husky does not overwrite that entry; retry the task.
 
 ### Custom variables
 

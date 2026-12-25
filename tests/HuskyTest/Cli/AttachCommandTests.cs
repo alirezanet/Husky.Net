@@ -10,11 +10,6 @@ using Xunit;
 
 namespace HuskyTest.Cli;
 
-// This class captures a process-wide logger that other test classes replace.
-[CollectionDefinition(nameof(AttachCommandTests), DisableParallelization = true)]
-public class AttachCommandTestCollection;
-
-[Collection(nameof(AttachCommandTests))]
 public class AttachCommandTests
 {
    private FakeInMemoryConsole _console;

@@ -48,7 +48,6 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
       if (
          RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
          && totalCommandLength > MAX_ARG_LENGTH
-         && (!argsInfo.Any(arg => arg is JoinedStagedArgumentInfo) || argsInfo.Any(arg => arg is FileArgumentInfo))
       )
          return CreateChunkTask(huskyTask, totalCommandLength, argsInfo, cwd, options.NoPartial);
 
@@ -177,9 +176,7 @@ public class ExecutableTaskFactory : IExecutableTaskFactory
             fileCounter += 1;
          }
 
-         // A joined argument is repeated in real chunks, not run again in an empty tail chunk.
-         if (fileCounter > 0 || !args.Any(arg => arg is JoinedStagedArgumentInfo))
-            chunks.Enqueue(chunk.ToArray());
+         chunks.Enqueue(chunk.ToArray());
       }
 
       return chunks;

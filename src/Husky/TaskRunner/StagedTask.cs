@@ -26,12 +26,18 @@ public class StagedTask : ExecutableTask
 
    public override Task<double> Execute()
    {
-      var hasOrdinary = TaskInfo.ArgumentInfo.Any(argument => argument.ArgumentTypes == ArgumentTypes.StagedFile);
-      if (!TaskInfo.ArgumentInfo.Any(argument => argument is JoinedStagedArgumentInfo) || (TaskInfo.NoPartial && hasOrdinary))
+      var joinedArgs = TaskInfo.ArgumentInfo.OfType<JoinedStagedArgumentInfo>().ToArray();
+      if (joinedArgs.Length == 0)
          return ExecuteOrdinary();
 
-      return new JoinedStagedIndex(_cliWrap, _git, _fileSystem, TaskInfo)
-         .Execute(hasOrdinary ? ExecuteOrdinary : base.Execute);
+      var ordinary = TaskInfo.ArgumentInfo.OfType<FileArgumentInfo>().Where(file => file.ArgumentTypes == ArgumentTypes.StagedFile)
+         .Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
+      var ordinaryInTask = TaskInfo.OrdinaryStagedPaths ?? ordinary;
+      Func<Task<double>> execute = ordinary.Count > 0 ? ExecuteOrdinary : base.Execute;
+      // The mixed --no-partial case already uses the legacy Git refresh. Do not change its behavior.
+      if (TaskInfo.NoPartial && ordinaryInTask.Count > 0)
+         return execute();
+      return new JoinedStagedIndex(_cliWrap, _git).Run(joinedArgs, ordinaryInTask, TaskInfo.WorkingDirectory, execute);
    }
 
    private async Task<double> ExecuteOrdinary()

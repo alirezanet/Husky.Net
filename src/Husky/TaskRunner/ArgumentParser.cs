@@ -114,7 +114,7 @@ public partial class ArgumentParser : IArgumentParser
       if (match is null || !match.Success)
          AddMatchedFiles(args, pathMode, ArgumentTypes.StagedFile, matches, gitPath);
       else
-         AddJoinedStagedFiles(args, pathMode, matches, gitPath, match);
+         AddStaticMatchedFiles(args, pathMode, matches, gitPath, match);
    }
 
    private async Task AddCustomVariable(
@@ -222,7 +222,7 @@ public partial class ArgumentParser : IArgumentParser
       AddMatchedFiles(args, pathMode, ArgumentTypes.File, matches, gitPath);
    }
 
-   private static void AddJoinedStagedFiles(
+   private static void AddStaticMatchedFiles(
       ICollection<ArgumentInfo> args,
       PathModes pathMode,
       PatternMatchingResult matches,
@@ -235,14 +235,16 @@ public partial class ArgumentParser : IArgumentParser
       var matchFiles = matches.Files.Select(q => $"{q.Path}").ToArray();
       LogMatchedFiles(matchFiles);
 
-      var files = matchFiles.Select(f => pathMode switch
+      var fileList = matchFiles.Select(f => pathMode switch
       {
-         PathModes.Relative => new FileArgumentInfo(ArgumentTypes.StagedFile, pathMode, f),
-         PathModes.Absolute => new FileArgumentInfo(ArgumentTypes.StagedFile, pathMode, f, Path.GetFullPath(f, rootPath)),
+         PathModes.Relative => f,
+         PathModes.Absolute => Path.GetFullPath(f, rootPath),
          _ => throw new ArgumentOutOfRangeException(nameof(HuskyTask.PathMode), pathMode,
             "Invalid path mode. Supported modes: (relative | absolute)")
-      }).ToArray();
-      args.Add(new JoinedStagedArgumentInfo(match.Value, match.Groups[1].Value, match.Groups[2].Value, files));
+      });
+      var filesString = string.Join(match.Groups[2].Value, fileList);
+      var arg = match.Groups[0].Value.Replace(match.Groups[1].Value, filesString);
+      args.Add(new JoinedStagedArgumentInfo(arg, pathMode, matchFiles));
    }
 
    private static void AddMatchedFiles(
@@ -289,7 +291,7 @@ public partial class ArgumentParser : IArgumentParser
          return;
       "Matches:".Husky(ConsoleColor.DarkGray);
       foreach (var file in files)
-         $"  {Regex.Replace(file, @"\p{Cc}", match => $@"\u{(int)match.Value[0]:x4}")}".LogVerbose();
+         $"  {file}".LogVerbose();
    }
 
    private static void AddCustomArguments(List<ArgumentInfo> args, string[]? optionArguments)
