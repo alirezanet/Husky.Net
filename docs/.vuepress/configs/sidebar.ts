@@ -1,10 +1,8 @@
-import type { SidebarConfig } from '@vuepress/theme-default'
-
-export const sidebar: SidebarConfig = {
+export const sidebar = {
    '/guide/': [
       {
          text: 'Git hooks',
-         children: [
+         items: [
             '/guide/README.md',
             '/guide/getting-started.md',
             '/guide/automate.md',
@@ -13,26 +11,26 @@ export const sidebar: SidebarConfig = {
       },
       {
          text: 'Task Runner',
-         children: [
+         items: [
             '/guide/task-runner.md',
             '/guide/task-configuration.md',
          ]
       },
       {
          text: 'CSharp Scripts',
-         children: [
+         items: [
             '/guide/csharp-script.md',
          ]
       },
       {
          text: 'Troubleshoot',
-         children: [
+         items: [
             '/guide/troubleshoot.md',
          ]
       },
       // {
       //    text: 'Advanced',
-      //    children: [
+      //    items: [
       //       '/guide/compile.md',
       //       '/guide/entity-framework.md',
       //       '/guide/autoMapper.md',
@@ -43,7 +41,7 @@ export const sidebar: SidebarConfig = {
       {
          text: 'Contribution',
          link: '/contribution/',
-         children: [
+         items: [
             '/contribution/README.md',
          ]
       }
