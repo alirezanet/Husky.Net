@@ -11,7 +11,7 @@ jobs:
       runs-on: ubuntu-latest
       permissions:
          id-token: write  # required for NuGet trusted publishing (OIDC token)
-         contents: read
+         contents: write
       env:
          HUSKY: 0
       steps:
