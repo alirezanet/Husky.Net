@@ -7,8 +7,9 @@ Husky.Net is a dotnet tool available in nuget repository.
 
 ## Installation
 
-:::: code-group
-::: code-group-item local (recommended)
+::: code-tabs
+
+@tab local (recommended)
 
 ```shell:no-line-numbers:no-v-pre
 cd <Your project root directory>
@@ -16,15 +17,13 @@ dotnet new tool-manifest
 dotnet tool install Husky
 ```
 
-:::
-::: code-group-item global
+@tab global
 
 ```shell:no-line-numbers:no-v-pre
 dotnet tool install --global Husky
 ```
 
 :::
-::::
 
 ## Setup husky for your project
 

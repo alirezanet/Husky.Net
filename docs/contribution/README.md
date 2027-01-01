@@ -16,16 +16,16 @@ All the markdown source files are placed in `docs` directory.
 
 by running the following commands, you can run the documentation site locally:
 
-:::: code-group
-::: code-group-item yarn
+::: code-tabs
+
+@tab yarn
 
 ```cmd
 yarn install
 yarn dev
 ```
 
-:::
-::: code-group-item npm
+@tab npm
 
 ```cmd
 npm install
@@ -33,7 +33,6 @@ npm run dev
 ```
 
 :::
-::::
 
 ## How to contribute
 
