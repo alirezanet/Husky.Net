@@ -1,0 +1,1 @@
+import{n,r,s,t}from"./app-CoGFGinl.js";var i=JSON.parse(`{"path":"/404.html","title":"","lang":"en-US","frontmatter":{"layout":"NotFound"},"git":{},"filePathRelative":null}`),a=t({name:`404.html.vue`},[[`render`,function(t,i,a,o,e,c){return s(),r(`div`,null,[...i[0]||=[n(`p`,null,`404 Not Found`,-1)]])}]]);export{i as _pageData,a as default};

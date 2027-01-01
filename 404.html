@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en-US" data-appearance="auto">
+  <head>
+    <script>
+      ;(() => {
+        const root = document.documentElement
+        // appearance is injected into this template at build time, so the very
+        // first paint can follow the site config instead of only the browser
+        // preferences and the storage
+        const appearance = root.dataset.appearance || 'auto'
+        const prefersDark = window.matchMedia(
+          '(prefers-color-scheme: dark)',
+        ).matches
+        let isDark = false
+
+        if (appearance === 'force-dark') {
+          isDark = true
+        } else if (appearance === 'force-light') {
+          isDark = false
+        } else if (appearance === 'force-auto') {
+          isDark = prefersDark
+        } else {
+          // `light` and `dark` only set the initial value, the stored
+          // preference still wins
+          const fallback =
+            appearance === 'light' || appearance === 'dark'
+              ? appearance
+              : 'auto'
+          const preference =
+            localStorage.getItem('vuepress-color-scheme') || fallback
+
+          isDark = preference === 'auto' ? prefersDark : preference === 'dark'
+        }
+
+        root.dataset.theme = isDark ? 'dark' : 'light'
+      })()
+    </script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="generator" content="VuePress 2.0.0-rc.33" />
+    <style>
+      :root {
+        --vp-c-bg: #fff;
+      }
+
+      html[data-theme='dark'] {
+        --vp-c-bg: #1b1b1f;
+      }
+
+      html,
+      body {
+        background-color: var(--vp-c-bg);
+      }
+
+      /* the theme css is loaded asynchronously, so the first paint has to use
+         the theme text color to avoid a flash of the browser default color */
+      body {
+        color: #3c3c43;
+      }
+
+      html[data-theme='dark'] body {
+        color: #dfdfd6;
+      }
+    </style>
+    <link rel="icon" href="/Husky.Net/favicon.ico" type="image/x-icon"><link rel="shortcut icon" href="/Husky.Net/favicon.ico" type="image/x-icon"><meta property="og:image" content="https://alirezanet.github.io/Husky.Net/workflow.jpg"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta property="og:title" content="Husky.Net"><meta property="og:type" content="website"><meta property="og:url" content="https://alirezanet.github.io/Husky.Net/"><meta property="twitter:card" content="summary_large_image"><title>Husky.Net</title><meta name="description" content="Git hooks made easy with husky.net task runner">
+    <link rel="preload" href="/Husky.Net/assets/style-D0XUemgX.css" as="style"><link rel="stylesheet" href="/Husky.Net/assets/style-D0XUemgX.css">
+    <link rel="modulepreload" href="/Husky.Net/assets/app-CoGFGinl.js"><link rel="modulepreload" href="/Husky.Net/assets/404.html-5-ig6q8P.js">
+    
+  </head>
+  <body>
+    <div id="app"><!--[--><div class="vp-theme-container" data-v-cf1a1bdf><!--[--><!--]--><!--[--><span tabindex="-1" data-v-16d4d462></span><a href="#vp-content" class="vp-skip-link visually-hidden" data-v-16d4d462>Skip to content</a><!--]--><!----><header class="vp-nav" data-v-cf1a1bdf data-v-2017473d><div class="vp-navbar top" data-v-2017473d data-v-c4420ae2><div class="wrapper" data-v-c4420ae2><div class="container" data-v-c4420ae2><div class="title" data-v-c4420ae2><div class="vp-navbar-title" data-v-c4420ae2 data-v-f70c33e7><a class="route-link title" href="/Husky.Net/" title="Husky.Net" data-v-f70c33e7><!--[--><!--]--><!----><span data-v-f70c33e7>Husky.Net</span><!--[--><!--]--></a></div></div><div class="content" data-v-c4420ae2><div class="content-body" data-v-c4420ae2><!--[--><!--]--><div class="vp-navbar-search search" data-v-c4420ae2 data-v-0918cbd6><form class="vp-search-bar" role="search" data-v-0918cbd6><input type="search" role="combobox" placeholder="Search" aria-label="Search" aria-autocomplete="list" aria-expanded="false" aria-controls="search-box-v-0-suggestions" autocomplete="off" spellcheck="false" value><!----></form></div><nav aria-label="Main Navigation" class="vp-nav-menu vp-navbar-menu menu" data-v-c4420ae2 data-v-8aad2c38><ul class="list" data-v-8aad2c38><!--[--><li class="" data-v-8aad2c38><a class="route-link vp-link link vp-nav-menu-link vp-navbar-menu-link" href="/Husky.Net/" data-v-8aad2c38 data-v-83982185 data-v-f125ff1c><!--[--><!----><span dir="auto" data-v-83982185>Welcome</span><!--]--></a></li><li class="" data-v-8aad2c38><a class="route-link vp-link link vp-nav-menu-link vp-navbar-menu-link" href="/Husky.Net/guide/" data-v-8aad2c38 data-v-83982185 data-v-f125ff1c><!--[--><!----><span dir="auto" data-v-83982185>Guide</span><!--]--></a></li><li class="" data-v-8aad2c38><a class="route-link vp-link link vp-nav-menu-link vp-navbar-menu-link" href="/Husky.Net/contribution/" data-v-8aad2c38 data-v-83982185 data-v-f125ff1c><!--[--><!----><span dir="auto" data-v-83982185>Contribution</span><!--]--></a></li><!--]--></ul></nav><!----><div class="vp-nav-appearance vp-navbar-appearance appearance" data-v-c4420ae2 data-v-5a67a889><!----><button class="vp-switch vp-switch-appearance" type="button" role="switch" title="Switch to dark theme" aria-checked="false" aria-label="Appearance" data-v-5a67a889 data-v-a360bfd6 data-v-148ac241><span class="check" data-v-148ac241><span class="icon" data-v-148ac241><!--[--><span class="vpi-sun sun" aria-hidden="true" data-v-a360bfd6></span><span class="vpi-moon moon" aria-hidden="true" data-v-a360bfd6></span><!--]--></span></span></button></div><ul class="vp-social-links vp-nav-social-links vp-navbar-social-links social-links" data-v-c4420ae2 data-v-4ca37405 data-v-e73f2907><!--[--><li data-v-e73f2907><a class="vp-social-link no-icon" href="https://github.com/alirezanet/husky.net" aria-label="github" target="_blank" rel="me noopener" data-v-e73f2907 data-v-75f4fcb0><iconify-icon class="vp-icon" icon="simple-icons:github" sizing="height" height="1em" data-v-75f4fcb0></iconify-icon></a></li><!--]--></ul><!----><!--[--><!--]--><button type="button" class="vp-navbar-hamburger hamburger" aria-label="Menu" aria-expanded="false" data-v-c4420ae2 data-v-9c07c5fe><span class="container" aria-hidden="true" data-v-9c07c5fe><span class="top" data-v-9c07c5fe></span><span class="middle" data-v-9c07c5fe></span><span class="bottom" data-v-9c07c5fe></span></span></button></div></div></div></div><div class="divider" data-v-c4420ae2><div class="divider-line" data-v-c4420ae2></div></div></div><!----></header><div class="vp-local-nav empty fixed" data-v-cf1a1bdf data-v-c526bfcd><div class="container" data-v-c526bfcd><!----><div class="vp-local-nav-outline-dropdown" style="--vp-vh:0px;" data-allow-mismatch="style" data-v-c526bfcd data-v-cbe2f268><button type="button" data-v-cbe2f268>Return to top</button><!----></div></div></div><!----><div class="vp-content" id="vp-content" vp-content data-v-cf1a1bdf data-v-d2477e1c><!--[--><div class="vp-not-found" data-v-d2477e1c data-v-c445fbaf><p class="code" data-v-c445fbaf>404</p><h1 class="title" data-v-c445fbaf><bdi data-v-c445fbaf>PAGE NOT FOUND</bdi></h1><div class="divider" data-v-c445fbaf></div><blockquote class="quote" data-v-c445fbaf><bdi data-v-c445fbaf>But if you don&#39;t change your direction, and if you keep looking, you may end up where you are heading.</bdi></blockquote><div class="action" data-v-c445fbaf><a class="link" href="/Husky.Net/" data-v-c445fbaf><bdi data-v-c445fbaf>Take me home</bdi></a></div></div><!--]--></div><!----><!--[--><!--]--></div><!--[--><!----><!--]--><!--]--></div>
+    <script type="module" src="/Husky.Net/assets/app-CoGFGinl.js" defer></script>
+  </body>
+</html>
