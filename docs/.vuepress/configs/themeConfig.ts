@@ -1,14 +1,17 @@
-import type { DefaultThemeOptions } from 'vuepress-vite'
-import { sidebar, navbar } from '.'
+import { defaultTheme } from '@vuepress/theme-default'
+import { getEditLinkPattern } from '@vuepress/theme-helper/shared'
+import { navbar } from './navbar'
+import { sidebar } from './sidebar'
 
-export const themeConfig: DefaultThemeOptions = {
-   editLinks: true,
-   editLinkText: 'Help us improve this page!',
+export const theme = defaultTheme({
+   editLink: {
+      text: 'Help us improve this page!',
+      pattern: getEditLinkPattern({ repo: 'alirezanet/husky.net', branch: 'master', dir: '/docs' }),
+   },
    contributors: false,
-   docsRepo: 'alirezanet/husky.net',
-   docsBranch: 'master',
-   docsDir: '/docs',
-   repo: 'alirezanet/husky.net',
-   sidebar: sidebar,
-   navbar: navbar,
-}
+   socialLinks: [
+      { icon: 'github', link: 'https://github.com/alirezanet/husky.net' },
+   ],
+   navbar,
+   sidebar,
+})

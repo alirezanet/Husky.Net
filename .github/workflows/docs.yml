@@ -21,7 +21,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           # choose node.js version to use
-          node-version: '14'
+          node-version: '24'
 
       # cache node_modules
       - name: Cache dependencies
@@ -53,5 +53,5 @@ jobs:
           # deploy the default output dir of VuePress
           build_dir: docs/.vuepress/dist
         env:
-          # @see https://docs.github.com/en/actions/reference/authentication-in-a-workflow#about-the-github_token-secret
+          # @see https://docs.github.com/en/actions/reference/authentication-in-a-workflow#about-the-github-token-secret
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

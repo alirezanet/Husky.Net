@@ -1,5 +1,5 @@
 ---
-home: true
+type: home
 title: Welcome
 tagline: "It brings the dev-dependency concept to the .NET world!"
 actions:
@@ -24,5 +24,3 @@ features:
      details: Supports C# scripting for more complex tasks.
 footer: MIT Licensed | Copyright © 2022-present AliReZa Sabouri
 ---
-
-
