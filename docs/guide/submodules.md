@@ -3,7 +3,7 @@
 Husky handles git submodules in two ways:
 
 - The project hooks and husky steps are completely ignored when the project is a git submodule.
-- The hooks are installed in the submodule's git directory. This is the default mode following the step in [Installation](./getting-started.md/#installation) and [Attach Husky to your project](./automate.md/#attach-husky-to-your-project) should get you up and running.
+- The hooks are installed in the submodule's git directory. This is the default mode following the step in [Installation](./getting-started.md#installation) and [Attach Husky to your project](./automate.md#attach-husky-to-your-project) should get you up and running.
 
 ## Installing husky
 
